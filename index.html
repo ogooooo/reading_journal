@@ -204,6 +204,28 @@
               첨부한 책 페이지 사진 속 문장을 순서대로 정확히 읽어 텍스트로 발췌해 줍니다.
             </p>
           </div>
+
+          <!-- Gemini API 키 설정 (본인 브라우저 localStorage에만 저장 · 백업 파일 미포함) -->
+          <div class="pt-2 border-t border-indigo-200/70">
+            <button id="apiKeyToggleBtn" type="button" class="w-full flex items-center justify-between gap-2" aria-expanded="false" aria-controls="apiKeyPanel">
+              <span class="flex items-center gap-1.5 text-[11px] font-bold text-indigo-950">🔑 Gemini API 키 설정</span>
+              <span class="flex items-center gap-1.5">
+                <span id="apiKeyStatusBadge" class="px-2 py-0.5 rounded-lg bg-slate-200 text-slate-600 text-[10px] font-bold">미설정</span>
+                <span id="apiKeyToggleIcon" class="text-[10px] text-indigo-700">▾</span>
+              </span>
+            </button>
+            <div id="apiKeyPanel" class="hidden mt-2 space-y-2">
+              <input id="apiKeyInput" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Gemini API 키 (AIza...)" class="w-full px-3 py-2.5 rounded-xl border border-indigo-200 bg-white focus:border-indigo-500 focus:outline-none text-xs font-mono" />
+              <div class="flex gap-2">
+                <button id="saveApiKeyBtn" type="button" class="flex-1 py-2 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold shadow-sm transition active:scale-[0.99]">키 저장</button>
+                <button id="clearApiKeyBtn" type="button" class="py-2 px-3 rounded-xl bg-white border border-slate-300 text-slate-600 hover:text-slate-900 text-[11px] font-bold transition active:scale-[0.99]">키 삭제</button>
+              </div>
+              <p class="text-[10px] leading-relaxed text-indigo-800/70">
+                입력한 키는 이 브라우저(localStorage)에만 저장되고 서버로 보내지 않으며, JSON 백업 파일에도 포함되지 않습니다.
+                키 발급: <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" class="underline font-semibold">Google AI Studio</a>
+              </p>
+            </div>
+          </div>
         </div>
 
         <!-- 페이지 번호 & 기록 날짜 & 결과 편집창 -->
@@ -339,6 +361,13 @@
       aiBtnLabel: document.getElementById('aiBtnLabel'),
       aiHelperHint: document.getElementById('aiHelperHint'),
       aiResultBadge: document.getElementById('aiResultBadge'),
+      apiKeyToggleBtn: document.getElementById('apiKeyToggleBtn'),
+      apiKeyToggleIcon: document.getElementById('apiKeyToggleIcon'),
+      apiKeyPanel: document.getElementById('apiKeyPanel'),
+      apiKeyStatusBadge: document.getElementById('apiKeyStatusBadge'),
+      apiKeyInput: document.getElementById('apiKeyInput'),
+      saveApiKeyBtn: document.getElementById('saveApiKeyBtn'),
+      clearApiKeyBtn: document.getElementById('clearApiKeyBtn'),
       pageNumberInput: document.getElementById('pageNumberInput'),
       readDateInput: document.getElementById('readDateInput'),
       noteContentInput: document.getElementById('noteContentInput'),
@@ -886,9 +915,86 @@
       renderRecordsList();
     }
 
+    // Gemini API 키 — 사용자가 직접 입력한 값을 본인 브라우저의 localStorage에만 보관합니다.
+    // (백업/복원 JSON에는 포함하지 않아 백업 파일에 키가 섞이지 않도록 분리)
+    const GEMINI_API_KEY_STORAGE = 'reading_journal_gemini_api_key';
+
+    function getGeminiApiKey() {
+      try {
+        return (localStorage.getItem(GEMINI_API_KEY_STORAGE) || '').trim();
+      } catch (err) {
+        console.warn('API 키 읽기 참고:', err);
+        return '';
+      }
+    }
+
+    // API 키 설정 상태(저장됨/미설정) 표시 갱신
+    function updateApiKeyUI() {
+      const hasKey = getGeminiApiKey().length > 0;
+      els.apiKeyStatusBadge.textContent = hasKey ? 'API 키 저장됨' : '미설정';
+      els.apiKeyStatusBadge.className = hasKey
+        ? 'px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-700 text-[10px] font-bold'
+        : 'px-2 py-0.5 rounded-lg bg-slate-200 text-slate-600 text-[10px] font-bold';
+      els.apiKeyInput.placeholder = hasKey
+        ? '저장된 키가 있습니다. 바꾸려면 새 키를 입력하세요.'
+        : 'Gemini API 키 (AIza...)';
+      els.clearApiKeyBtn.disabled = !hasKey;
+      els.clearApiKeyBtn.classList.toggle('opacity-50', !hasKey);
+      els.clearApiKeyBtn.classList.toggle('cursor-not-allowed', !hasKey);
+    }
+
+    function setApiKeyPanelOpen(open) {
+      els.apiKeyPanel.classList.toggle('hidden', !open);
+      els.apiKeyToggleIcon.textContent = open ? '▴' : '▾';
+      els.apiKeyToggleBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    }
+
+    function saveApiKeyFromInput() {
+      const raw = els.apiKeyInput.value.trim();
+      if (!raw) {
+        showToast('저장할 Gemini API 키를 입력해 주세요.');
+        els.apiKeyInput.focus();
+        return false;
+      }
+      if (/\s/.test(raw)) {
+        showToast('API 키에 공백이 없는지 확인해 주세요.');
+        els.apiKeyInput.focus();
+        return false;
+      }
+      try {
+        localStorage.setItem(GEMINI_API_KEY_STORAGE, raw);
+      } catch (err) {
+        console.error('API 키 저장 오류:', err);
+        showToast('브라우저 저장소에 키를 저장하지 못했습니다.');
+        return false;
+      }
+      els.apiKeyInput.value = '';
+      updateApiKeyUI();
+      showToast('Gemini API 키를 이 브라우저에 저장했습니다.');
+      return true;
+    }
+
+    function clearSavedApiKey() {
+      if (!getGeminiApiKey()) {
+        showToast('저장된 Gemini API 키가 없습니다.');
+        return;
+      }
+      try {
+        localStorage.removeItem(GEMINI_API_KEY_STORAGE);
+      } catch (err) {
+        console.error('API 키 삭제 오류:', err);
+      }
+      els.apiKeyInput.value = '';
+      updateApiKeyUI();
+      showToast('저장된 Gemini API 키를 삭제했습니다.');
+    }
+
     // 지수 백오프를 적용한 Gemini API 호출 함수
     async function callGeminiWithRetry(payload, maxRetries = 4) {
-      const apiKey = "";
+      const apiKey = getGeminiApiKey();
+      if (!apiKey) {
+        throw new Error('GEMINI_API_KEY_MISSING');
+      }
       const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${apiKey}`;
 
       let delay = 1000;
@@ -927,6 +1033,15 @@
     // AI 자동 원문 발췌 / 핵심 요약 실행
     async function handleRunAiExtraction() {
       if (isAiRunning) return;
+
+      if (!getGeminiApiKey()) {
+        setApiKeyPanelOpen(true);
+        updateApiKeyUI();
+        showToast('먼저 Gemini API 키를 입력해 저장해 주세요.');
+        els.apiKeyInput.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        els.apiKeyInput.focus({ preventScroll: true });
+        return;
+      }
 
       const existingDraft = els.noteContentInput.value.trim();
       if (currentPhotos.length === 0 && !existingDraft) {
@@ -1002,7 +1117,9 @@
           : 'AI 원문 발췌가 완료되었습니다! 저장 시 기본으로 텍스트만 저장됩니다.');
       } catch (err) {
         console.error('AI 추출/요약 오류:', err);
-        showToast('AI 분석 중 일시적인 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.');
+        showToast(err && err.message === 'GEMINI_API_KEY_MISSING'
+          ? '먼저 Gemini API 키를 입력해 저장해 주세요.'
+          : 'AI 분석 중 일시적인 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.');
       } finally {
         isAiRunning = false;
         els.runAiExtractBtn.disabled = false;
@@ -1332,7 +1449,7 @@
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     }
 
-    // JSON 백업
+    // JSON 백업 (참고: Gemini API 키는 localStorage 전용 값이라 이 백업에 포함하지 않습니다)
     async function handleExportJson() {
       const payload = {
         appName: 'AI 독서기록장 웹 앱',
@@ -1510,6 +1627,19 @@
       // AI 자동 추출/요약 실행 버튼
       els.runAiExtractBtn.addEventListener('click', handleRunAiExtraction);
 
+      // Gemini API 키 설정 패널 (저장/삭제, 접기·펼치기)
+      els.apiKeyToggleBtn.addEventListener('click', () => {
+        setApiKeyPanelOpen(els.apiKeyPanel.classList.contains('hidden'));
+      });
+      els.saveApiKeyBtn.addEventListener('click', saveApiKeyFromInput);
+      els.clearApiKeyBtn.addEventListener('click', clearSavedApiKey);
+      els.apiKeyInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault(); // 폼 전체 제출 방지
+          saveApiKeyFromInput();
+        }
+      });
+
       // 보기 방식 전환 탭 ('전체 최신순 보기' vs '같은 책끼리 묶어보기')
       els.viewLatestTabBtn.addEventListener('click', () => setViewModeUI('latest'));
       els.viewGroupedTabBtn.addEventListener('click', () => setViewModeUI('grouped'));
@@ -1622,6 +1752,7 @@
 
     // 앱 초기화
     async function initApp() {
+      updateApiKeyUI();
       try {
         await openDatabase();
         const savedCategories = await getMeta('categories');
