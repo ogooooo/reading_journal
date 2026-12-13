@@ -42,6 +42,19 @@
       -webkit-box-orient: vertical;
       overflow: hidden;
     }
+    .clamp-3 {
+      display: -webkit-box;
+      -webkit-line-clamp: 3;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+    .clamp-4 {
+      display: -webkit-box;
+      -webkit-line-clamp: 4;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+    .cover-2x3 { aspect-ratio: 2 / 3; }
     .book-star-base { color: #cbd5e1; }
     .book-star-fill { color: #f59e0b; }
   </style>
@@ -108,6 +121,13 @@
         닫기 ✕
       </button>
       <img id="modalImagePreview" src="" alt="페이지 사진 확대" class="max-h-[78vh] w-auto rounded-2xl shadow-2xl object-contain bg-slate-900" />
+    </div>
+  </div>
+
+  <!-- 책 상세 보기 모달 (바둑판에서 표지를 탭하면 열림) -->
+  <div id="bookDetailModal" class="fixed inset-0 z-50 hidden bg-slate-900/50 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4">
+    <div class="w-full sm:max-w-md max-h-[92vh] overflow-y-auto bg-white rounded-t-3xl sm:rounded-3xl shadow-2xl" role="dialog" aria-modal="true" aria-label="책 상세 정보">
+      <div id="bookDetailContent"></div>
     </div>
   </div>
 
@@ -324,7 +344,22 @@
             <h2 class="text-base sm:text-lg font-bold text-slate-800">내 서재 <span id="bookCountLabel" class="text-amber-600 font-extrabold ml-1">0권</span></h2>
             <p class="text-[11px] text-slate-500 mt-1">표지·별점·독서 상태·한줄평으로 책 목록을 관리합니다.</p>
           </div>
-          <button id="openBookFormBtn" type="button" class="shrink-0 px-3.5 py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold shadow-sm active:scale-95 transition">+ 책 추가</button>
+          <div class="shrink-0 flex flex-col items-end gap-1.5">
+            <div class="flex items-center gap-1 p-0.5 rounded-xl bg-slate-100 border border-slate-200/80">
+              <button id="libraryListViewBtn" type="button" class="px-2.5 py-1.5 rounded-lg text-slate-500 hover:text-slate-800 text-[11px] font-semibold transition">리스트</button>
+              <button id="libraryGridViewBtn" type="button" class="px-2.5 py-1.5 rounded-lg bg-white text-slate-900 shadow-sm text-[11px] font-bold transition">표지</button>
+            </div>
+            <button id="openBookFormBtn" type="button" class="px-3.5 py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold shadow-sm active:scale-95 transition">+ 책 추가</button>
+          </div>
+        </div>
+
+        <!-- 통계 요약 (전체 · 지금 보기 · 평균 별점) -->
+        <div class="flex flex-wrap items-baseline gap-x-2.5 gap-y-1 text-[11px] text-slate-500">
+          <span><b id="statTotalBooks" class="text-slate-900 font-extrabold text-sm">0</b><span class="text-[10px] ml-0.5">권 전체</span></span>
+          <span class="text-slate-300">·</span>
+          <span><b id="statVisibleBooks" class="text-slate-900 font-extrabold text-sm">0</b><span class="text-[10px] ml-0.5">권 지금 보기</span></span>
+          <span class="text-slate-300">·</span>
+          <span>평균 별점 <b id="statAvgRating" class="text-amber-600 font-extrabold text-sm">–</b></span>
         </div>
 
         <!-- 가져오기 패널 (파일 / 텍스트 붙여넣기) -->
@@ -385,24 +420,26 @@
           </div>
         </div>
 
-        <!-- 서재 검색 -->
-        <div class="relative">
-          <input id="librarySearchInput" type="search" placeholder="서재에서 책 제목·저자·출판사·한줄평 검색..." class="w-full pl-10 pr-4 py-2.5 rounded-2xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-amber-500 focus:outline-none text-sm" />
-          <span class="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-sm">🔍</span>
-        </div>
-
-        <!-- 상태 필터 -->
-        <div id="libraryStatusFilterContainer" class="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1"></div>
-
-        <!-- 정렬 -->
-        <div class="flex items-center justify-end gap-1.5">
-          <label for="librarySortSelect" class="text-[11px] font-semibold text-slate-500">정렬</label>
-          <select id="librarySortSelect" class="px-2.5 py-1.5 rounded-xl border border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-700 focus:outline-none focus:border-amber-500">
+        <!-- 서재 검색 + 정렬 -->
+        <div class="flex items-center gap-1.5">
+          <div class="relative flex-1 min-w-0">
+            <input id="librarySearchInput" type="search" placeholder="제목·저자·출판사 검색" class="w-full pl-9 pr-3 py-2.5 rounded-2xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-amber-500 focus:outline-none text-xs" />
+            <span class="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs">🔍</span>
+          </div>
+          <select id="librarySortSelect" class="shrink-0 px-2.5 py-2.5 rounded-2xl border border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-700 focus:outline-none focus:border-amber-500">
             <option value="recent">최근 추가순</option>
             <option value="title">제목순</option>
             <option value="rating">별점 높은순</option>
             <option value="finished">완독일 최신순</option>
           </select>
+        </div>
+
+        <!-- 필터 칩: 독서 상태 · 연도 · 월 · 별점 -->
+        <div class="space-y-1.5 -mx-1 px-1">
+          <div id="libraryStatusFilterContainer" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar"></div>
+          <div id="libraryYearFilterContainer" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar"></div>
+          <div id="libraryMonthFilterContainer" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar"></div>
+          <div id="libraryRatingFilterContainer" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar"></div>
         </div>
       </section>
 
@@ -567,13 +604,20 @@
     let activeTab = 'records'; // 'records' | 'library'
     let librarySearchKeyword = '';
     let libraryStatusFilter = '전체';
+    let libraryYearFilter = '전체';   // '전체' 또는 'YYYY'
+    let libraryMonthFilter = '전체';  // '전체' 또는 '1'~'12'
+    let libraryRatingFilter = '전체'; // '전체' | 'none' | '4.5' …
     let librarySortMode = 'recent';
+    let libraryViewMode = 'grid'; // 'grid' | 'list' (기본: 바둑판)
+    let currentDetailBookId = null;
     let bookFormRating = 0; // 0 ~ 5 (0.5 단위)
     let bookFormCoverUrl = ''; // 카카오 검색 표지 URL 또는 업로드한 DataURL
     let kakaoSearchResults = [];
     let isKakaoSearching = false;
     let pendingBookDeleteId = null;
     let pendingBookDeleteTimer = null;
+    let pendingDetailDeleteId = null;
+    let pendingDetailDeleteTimer = null;
     let isFillingCovers = false;
     let coverFillCancelled = false;
 
@@ -633,6 +677,8 @@
       imageModal: document.getElementById('imageModal'),
       modalImagePreview: document.getElementById('modalImagePreview'),
       closeImageModalBtn: document.getElementById('closeImageModalBtn'),
+      bookDetailModal: document.getElementById('bookDetailModal'),
+      bookDetailContent: document.getElementById('bookDetailContent'),
 
       // 탭
       recordsView: document.getElementById('recordsView'),
@@ -664,7 +710,15 @@
       clearKakaoKeyBtn: document.getElementById('clearKakaoKeyBtn'),
       librarySearchInput: document.getElementById('librarySearchInput'),
       libraryStatusFilterContainer: document.getElementById('libraryStatusFilterContainer'),
+      libraryYearFilterContainer: document.getElementById('libraryYearFilterContainer'),
+      libraryMonthFilterContainer: document.getElementById('libraryMonthFilterContainer'),
+      libraryRatingFilterContainer: document.getElementById('libraryRatingFilterContainer'),
+      statTotalBooks: document.getElementById('statTotalBooks'),
+      statVisibleBooks: document.getElementById('statVisibleBooks'),
+      statAvgRating: document.getElementById('statAvgRating'),
       librarySortSelect: document.getElementById('librarySortSelect'),
+      libraryGridViewBtn: document.getElementById('libraryGridViewBtn'),
+      libraryListViewBtn: document.getElementById('libraryListViewBtn'),
       libraryListContainer: document.getElementById('libraryListContainer'),
 
       // 책 폼
@@ -2623,34 +2677,184 @@
       return card;
     }
 
+    function libraryChipClass(isActive) {
+      return isActive
+        ? 'shrink-0 px-3 py-1.5 rounded-full bg-slate-900 text-white text-[11px] font-bold transition'
+        : 'shrink-0 px-3 py-1.5 rounded-full bg-white text-slate-600 border border-slate-200 hover:bg-slate-50 text-[11px] font-semibold transition';
+    }
+
+    function appendLibraryChip(container, label, isActive, onClick) {
+      if (!container) return;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = libraryChipClass(isActive);
+      btn.textContent = label;
+      btn.addEventListener('click', onClick);
+      container.appendChild(btn);
+    }
+
+    // 책의 연·월 (완독일 → 중단일 → 시작일 → 추가일 순)
+    function bookDateParts(book) {
+      const raw = String(book.endDate || book.stopDate || book.startDate || '');
+      const match = raw.match(/^(\d{4})-(\d{1,2})/);
+      if (match) {
+        return { year: Number(match[1]), month: Number(match[2]) };
+      }
+      if (book.createdAt) {
+        const date = new Date(book.createdAt);
+        if (!isNaN(date.getTime())) return { year: date.getFullYear(), month: date.getMonth() + 1 };
+      }
+      return { year: 0, month: 0 };
+    }
+
+    function collectBookYears() {
+      const set = new Set();
+      books.forEach((book) => {
+        const { year } = bookDateParts(book);
+        if (year > 0) set.add(year);
+      });
+      return [...set].sort((a, b) => b - a);
+    }
+
+    function collectMonthsForYear(year) {
+      const counts = new Map();
+      books.forEach((book) => {
+        const parts = bookDateParts(book);
+        if (parts.month < 1 || parts.month > 12) return;
+        if (year !== '전체' && String(parts.year) !== String(year)) return;
+        counts.set(parts.month, (counts.get(parts.month) || 0) + 1);
+      });
+      return [...counts.entries()].sort((a, b) => b[0] - a[0]);
+    }
+
+    function collectBookRatings() {
+      const counts = new Map();
+      books.forEach((book) => {
+        const value = clampRating(book.rating);
+        if (value <= 0) return;
+        counts.set(value, (counts.get(value) || 0) + 1);
+      });
+      return [...counts.entries()].sort((a, b) => b[0] - a[0]);
+    }
+
     function renderLibraryStatusChips() {
+      if (!els.libraryStatusFilterContainer) return;
       els.libraryStatusFilterContainer.innerHTML = '';
       ['전체', ...BOOK_STATUSES].forEach((status) => {
         const count = status === '전체' ? books.length : books.filter((b) => b.status === status).length;
-        const isActive = libraryStatusFilter === status;
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = isActive
-          ? 'shrink-0 px-3.5 py-2 rounded-2xl bg-slate-900 text-white text-xs font-bold transition'
-          : 'shrink-0 px-3.5 py-2 rounded-2xl bg-slate-100 text-slate-600 hover:bg-slate-200 text-xs font-semibold transition';
-        btn.textContent = `${status} ${count}`;
-        btn.addEventListener('click', () => {
-          libraryStatusFilter = status;
+        appendLibraryChip(
+          els.libraryStatusFilterContainer,
+          `${status} ${count}`,
+          libraryStatusFilter === status,
+          () => {
+            libraryStatusFilter = status;
+            renderLibraryList();
+          }
+        );
+      });
+    }
+
+    function renderLibraryYearChips() {
+      if (!els.libraryYearFilterContainer) return;
+      els.libraryYearFilterContainer.innerHTML = '';
+      const years = collectBookYears();
+      if (libraryYearFilter !== '전체' && !years.includes(Number(libraryYearFilter))) {
+        libraryYearFilter = '전체';
+      }
+      appendLibraryChip(els.libraryYearFilterContainer, '전체 연도', libraryYearFilter === '전체', () => {
+        libraryYearFilter = '전체';
+        libraryMonthFilter = '전체';
+        renderLibraryList();
+      });
+      years.forEach((year) => {
+        const count = books.filter((book) => bookDateParts(book).year === year).length;
+        appendLibraryChip(els.libraryYearFilterContainer, `${year} ${count}`, libraryYearFilter === String(year), () => {
+          libraryYearFilter = String(year);
+          libraryMonthFilter = '전체';
           renderLibraryList();
         });
-        els.libraryStatusFilterContainer.appendChild(btn);
       });
+    }
+
+    function renderLibraryMonthChips() {
+      if (!els.libraryMonthFilterContainer) return;
+      els.libraryMonthFilterContainer.innerHTML = '';
+      const months = collectMonthsForYear(libraryYearFilter);
+      if (libraryMonthFilter !== '전체' && !months.some(([month]) => String(month) === String(libraryMonthFilter))) {
+        libraryMonthFilter = '전체';
+      }
+      const totalCount = months.reduce((sum, [, count]) => sum + count, 0);
+      appendLibraryChip(els.libraryMonthFilterContainer, `전체 월 ${totalCount}`, libraryMonthFilter === '전체', () => {
+        libraryMonthFilter = '전체';
+        renderLibraryList();
+      });
+      months.forEach(([month, count]) => {
+        appendLibraryChip(els.libraryMonthFilterContainer, `${month}월 ${count}`, String(libraryMonthFilter) === String(month), () => {
+          libraryMonthFilter = String(month);
+          renderLibraryList();
+        });
+      });
+    }
+
+    function renderLibraryRatingChips() {
+      if (!els.libraryRatingFilterContainer) return;
+      els.libraryRatingFilterContainer.innerHTML = '';
+      const ratings = collectBookRatings();
+      if (libraryRatingFilter !== '전체' && libraryRatingFilter !== 'none' && !ratings.some(([value]) => String(value) === String(libraryRatingFilter))) {
+        libraryRatingFilter = '전체';
+      }
+      appendLibraryChip(els.libraryRatingFilterContainer, '별점 전체', libraryRatingFilter === '전체', () => {
+        libraryRatingFilter = '전체';
+        renderLibraryList();
+      });
+      const unratedCount = books.filter((book) => clampRating(book.rating) <= 0).length;
+      if (unratedCount > 0) {
+        appendLibraryChip(els.libraryRatingFilterContainer, `별점 없음 ${unratedCount}`, libraryRatingFilter === 'none', () => {
+          libraryRatingFilter = 'none';
+          renderLibraryList();
+        });
+      }
+      ratings.forEach(([value, count]) => {
+        appendLibraryChip(els.libraryRatingFilterContainer, `★ ${value.toFixed(1)} ${count}`, String(libraryRatingFilter) === String(value), () => {
+          libraryRatingFilter = String(value);
+          renderLibraryList();
+        });
+      });
+    }
+
+    function updateLibraryStats(visibleList) {
+      if (els.statTotalBooks) els.statTotalBooks.textContent = String(books.length);
+      if (els.statVisibleBooks) els.statVisibleBooks.textContent = String(visibleList.length);
+      if (els.statAvgRating) {
+        const rated = visibleList.filter((book) => clampRating(book.rating) > 0);
+        const avg = rated.length ? rated.reduce((sum, book) => sum + clampRating(book.rating), 0) / rated.length : 0;
+        els.statAvgRating.textContent = rated.length ? avg.toFixed(2) : '–';
+      }
     }
 
     function renderLibraryList() {
       if (!els.libraryListContainer) return;
       renderLibraryStatusChips();
+      renderLibraryYearChips();
+      renderLibraryMonthChips();
+      renderLibraryRatingChips();
       updatePendingCoverBadge();
       els.bookCountLabel.textContent = `${books.length}권`;
 
       const kw = librarySearchKeyword.trim().toLowerCase();
       let list = books.filter((book) => {
         if (libraryStatusFilter !== '전체' && book.status !== libraryStatusFilter) return false;
+        const parts = bookDateParts(book);
+        if (libraryYearFilter !== '전체' && String(parts.year) !== String(libraryYearFilter)) return false;
+        if (libraryMonthFilter !== '전체' && String(parts.month) !== String(libraryMonthFilter)) return false;
+        if (libraryRatingFilter !== '전체') {
+          const value = clampRating(book.rating);
+          if (libraryRatingFilter === 'none') {
+            if (value > 0) return false;
+          } else if (String(value) !== String(libraryRatingFilter)) {
+            return false;
+          }
+        }
         if (!kw) return true;
         const target = `${book.title} ${book.author || ''} ${book.publisher || ''} ${book.oneLiner || ''} ${book.expectation || ''}`.toLowerCase();
         return target.includes(kw);
@@ -2667,6 +2871,8 @@
         list.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
       }
 
+      updateLibraryStats(list);
+
       els.libraryListContainer.innerHTML = '';
 
       if (list.length === 0) {
@@ -2674,15 +2880,295 @@
         emptyBox.className = 'bg-white rounded-3xl border border-dashed border-slate-300 p-8 text-center space-y-2';
         emptyBox.innerHTML = books.length === 0
           ? '<p class="text-sm font-semibold text-slate-700">아직 서재에 담은 책이 없습니다.</p><p class="text-xs text-slate-500">+ 책 추가로 책을 검색해 담거나, 북적북적 CSV를 가져와 보세요.</p>'
-          : '<p class="text-sm font-semibold text-slate-700">조건에 맞는 책이 없습니다.</p><p class="text-xs text-slate-500">검색어나 상태 필터를 바꿔 보세요.</p>';
+          : '<p class="text-sm font-semibold text-slate-700">조건에 맞는 책이 없습니다.</p><p class="text-xs text-slate-500">검색어나 필터를 바꿔 보세요.</p>';
         els.libraryListContainer.appendChild(emptyBox);
         return;
       }
 
-      const grid = document.createElement('div');
-      grid.className = 'grid grid-cols-1 sm:grid-cols-2 gap-3.5';
-      list.forEach((book) => grid.appendChild(createBookCardElement(book)));
-      els.libraryListContainer.appendChild(grid);
+      if (libraryViewMode === 'list') {
+        const grid = document.createElement('div');
+        grid.className = 'grid grid-cols-1 sm:grid-cols-2 gap-3.5';
+        list.forEach((book) => grid.appendChild(createBookCardElement(book)));
+        els.libraryListContainer.appendChild(grid);
+      } else {
+        const shelf = document.createElement('div');
+        shelf.className = 'grid grid-cols-4 gap-2 sm:grid-cols-5 md:grid-cols-6 lg:grid-cols-7 sm:gap-3';
+        list.forEach((book) => shelf.appendChild(createBookGridCell(book)));
+        els.libraryListContainer.appendChild(shelf);
+      }
+    }
+
+    // ---- 보기 전환 (⊞ 바둑판 / ☰ 목록) ----
+    const LIBRARY_VIEW_STORAGE_KEY = 'reading_journal_library_view';
+
+    function loadLibraryViewMode() {
+      try {
+        const saved = localStorage.getItem(LIBRARY_VIEW_STORAGE_KEY);
+        if (saved === 'grid' || saved === 'list') libraryViewMode = saved;
+      } catch (err) {
+        // localStorage를 못 쓰면 기본값(바둑판) 유지
+      }
+    }
+
+    function updateLibraryViewToggleUI() {
+      if (!els.libraryGridViewBtn || !els.libraryListViewBtn) return;
+      const isGrid = libraryViewMode !== 'list';
+      const activeClass = 'px-2.5 py-1.5 rounded-lg bg-white text-slate-900 shadow-sm text-[11px] font-bold transition flex items-center gap-1';
+      const idleClass = 'px-2.5 py-1.5 rounded-lg text-slate-500 hover:text-slate-800 text-[11px] font-semibold transition flex items-center gap-1';
+      els.libraryGridViewBtn.className = isGrid ? activeClass : idleClass;
+      els.libraryListViewBtn.className = isGrid ? idleClass : activeClass;
+    }
+
+    function setLibraryViewMode(mode) {
+      libraryViewMode = mode === 'list' ? 'list' : 'grid';
+      try {
+        localStorage.setItem(LIBRARY_VIEW_STORAGE_KEY, libraryViewMode);
+      } catch (err) {
+        // 저장 실패해도 이번 세션에서는 적용
+      }
+      updateLibraryViewToggleUI();
+      renderLibraryList();
+    }
+
+    // ---- 바둑판(표지 그리드) ----
+    const GRID_COVER_GRADIENTS = [
+      'from-amber-200 via-amber-300 to-amber-400',
+      'from-rose-200 via-rose-300 to-rose-400',
+      'from-indigo-200 via-indigo-300 to-indigo-400',
+      'from-emerald-200 via-emerald-300 to-emerald-400',
+      'from-sky-200 via-sky-300 to-sky-400',
+      'from-violet-200 via-violet-300 to-violet-400',
+      'from-orange-200 via-orange-300 to-orange-400',
+      'from-teal-200 via-teal-300 to-teal-400'
+    ];
+
+    function gradientForTitle(title) {
+      const text = String(title || '');
+      let hash = 0;
+      for (let i = 0; i < text.length; i++) hash = (hash * 31 + text.charCodeAt(i)) % 100003;
+      return GRID_COVER_GRADIENTS[hash % GRID_COVER_GRADIENTS.length];
+    }
+
+    // 표지가 없는 책: 색지 위에 책등·라벨만 얹은 미니 북커버 (제목은 표지 아래에 표시)
+    function buildMiniCoverHtml(book) {
+      const gradient = gradientForTitle(book.title);
+      return `
+        <div class="absolute inset-0 bg-gradient-to-br ${gradient} flex items-center justify-center">
+          <div class="absolute inset-y-0 left-0 w-[6%] bg-black/10"></div>
+          <div class="absolute inset-y-0 left-[6%] w-px bg-white/40"></div>
+          <div class="w-[56%] rounded-md bg-white/40 py-2 flex items-center justify-center shadow-sm">
+            <span class="text-slate-900/70 text-sm leading-none">📖</span>
+          </div>
+        </div>
+      `;
+    }
+
+    function createBookGridCell(book) {
+      const cell = document.createElement('article');
+      cell.className = 'group cursor-pointer select-none active:scale-[0.97] transition-transform duration-150';
+      cell.setAttribute('role', 'button');
+      cell.tabIndex = 0;
+      cell.setAttribute('aria-label', `『${book.title}』 상세 보기`);
+
+      const coverBox = document.createElement('div');
+      coverBox.className = 'relative w-full cover-2x3 rounded-lg overflow-hidden bg-slate-100 border border-slate-200/70 shadow-sm group-hover:shadow-lg transition-shadow';
+
+      if (book.coverUrl) {
+        const img = document.createElement('img');
+        img.src = book.coverUrl;
+        img.alt = `${book.title} 표지`;
+        img.className = 'w-full h-full object-cover';
+        img.loading = 'lazy';
+        img.addEventListener('error', () => {
+          coverBox.innerHTML = buildMiniCoverHtml(book);
+        });
+        coverBox.appendChild(img);
+      } else {
+        coverBox.innerHTML = buildMiniCoverHtml(book);
+      }
+
+      const ratingValue = clampRating(book.rating);
+      if (ratingValue > 0) {
+        const badge = document.createElement('span');
+        badge.className = 'absolute bottom-1 right-1 px-1 py-[1px] rounded bg-slate-900/65 text-white text-[8px] font-bold leading-tight backdrop-blur-sm';
+        badge.textContent = `★${ratingValue.toFixed(1)}`;
+        coverBox.appendChild(badge);
+      }
+
+      const caption = document.createElement('div');
+      caption.className = 'mt-1 space-y-0.5';
+
+      const titleEl = document.createElement('h3');
+      titleEl.className = 'text-[11px] font-semibold text-slate-800 leading-[1.3] clamp-2';
+      titleEl.textContent = book.title;
+
+      const metaEl = document.createElement('p');
+      metaEl.className = 'text-[10px] text-slate-500 truncate leading-tight';
+      const metaText = [book.author, book.publisher].filter(Boolean).join(' · ');
+      if (metaText) {
+        metaEl.textContent = metaText;
+      } else {
+        metaEl.textContent = '저자 미입력';
+        metaEl.classList.add('text-slate-400');
+      }
+
+      caption.append(titleEl, metaEl);
+      cell.append(coverBox, caption);
+      cell.title = [book.title, metaText].filter(Boolean).join('\n');
+
+      cell.addEventListener('click', () => openBookDetailModal(book));
+      cell.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          openBookDetailModal(book);
+        }
+      });
+      return cell;
+    }
+
+    // ---- 책 상세 보기 모달 ----
+    function buildBookDetailHtml(book, isDeleteConfirming) {
+      const rating = clampRating(book.rating);
+      const recCount = countRecordsForBook(book.title);
+      const status = BOOK_STATUSES.includes(book.status) ? book.status : '읽고 싶은 책';
+      const coverHtml = book.coverUrl
+        ? `<img src="${escapeHtml(book.coverUrl)}" alt="${escapeHtml(book.title)} 표지" class="w-full h-full object-cover" />`
+        : buildMiniCoverHtml(book);
+
+      const subtitle = [book.author, book.publisher].filter(Boolean).join(' · ') || '저자·출판사 미입력';
+
+      const rows = [];
+      if (book.isbn) rows.push(['ISBN', book.isbn]);
+      if (book.startDate) rows.push(['독서 시작일', book.startDate]);
+      if (book.endDate) rows.push(['완독일', book.endDate]);
+      if (book.stopDate) rows.push(['중단일', book.stopDate]);
+      const rowsHtml = rows.length
+        ? `<dl class="mt-4 grid grid-cols-[76px_1fr] gap-x-3 gap-y-1.5 text-xs">
+            ${rows.map(([label, value]) => `<dt class="text-slate-400 font-semibold">${label}</dt><dd class="text-slate-700 font-medium break-words">${escapeHtml(value)}</dd>`).join('')}
+          </dl>`
+        : '';
+
+      const oneLinerHtml = book.oneLiner
+        ? `<div class="mt-3 p-3 rounded-2xl bg-amber-50/80 border border-amber-100">
+             <p class="text-[10px] font-bold text-amber-700 mb-1">한줄평</p>
+             <p class="text-xs text-slate-700 leading-relaxed whitespace-pre-wrap">${escapeHtml(book.oneLiner)}</p>
+           </div>`
+        : '';
+      const expectationHtml = book.expectation
+        ? `<div class="mt-2 p-3 rounded-2xl bg-indigo-50/70 border border-indigo-100">
+             <p class="text-[10px] font-bold text-indigo-600 mb-1">기대평</p>
+             <p class="text-xs text-slate-700 leading-relaxed whitespace-pre-wrap">${escapeHtml(book.expectation)}</p>
+           </div>`
+        : '';
+
+      const recordsBtnClass = recCount > 0
+        ? 'w-full py-2.5 rounded-xl bg-amber-50 text-amber-800 border border-amber-200 text-xs font-bold hover:bg-amber-100 active:scale-[0.99] transition'
+        : 'w-full py-2.5 rounded-xl bg-slate-50 text-slate-400 border border-slate-200 text-xs font-semibold cursor-default';
+
+      return `
+        <div class="sm:hidden w-10 h-1 rounded-full bg-slate-200 mx-auto mt-2.5"></div>
+        <div class="p-5">
+          <div class="flex items-start justify-between gap-2">
+            <span class="px-2 py-0.5 rounded-lg border text-[11px] font-bold ${statusBadgeClass(status)}">${status}</span>
+            <button id="closeBookDetailBtn" type="button" aria-label="닫기" class="w-8 h-8 -mt-1 -mr-1 rounded-full bg-slate-100 text-slate-500 text-sm font-bold hover:bg-slate-200 active:scale-95 transition">✕</button>
+          </div>
+
+          <div class="mt-3 flex gap-4">
+            <div class="shrink-0 w-24 sm:w-28 cover-2x3 rounded-xl overflow-hidden bg-slate-100 border border-slate-200/80 shadow-md relative">
+              ${coverHtml}
+            </div>
+            <div class="flex-1 min-w-0 flex flex-col">
+              <h3 class="text-base font-bold text-slate-900 leading-snug clamp-3">${escapeHtml(book.title)}</h3>
+              <p class="mt-1 text-xs text-slate-500 truncate">${escapeHtml(subtitle)}</p>
+              <div class="mt-2 flex items-center gap-1.5">
+                ${buildStarDisplayHtml(rating, 'text-sm')}
+                <span class="text-[11px] font-bold text-slate-500">${rating > 0 ? `${rating.toFixed(1)}점` : '별점 없음'}</span>
+              </div>
+            </div>
+          </div>
+
+          ${rowsHtml}
+          ${oneLinerHtml}
+          ${expectationHtml}
+
+          <div class="mt-4 space-y-2">
+            <button id="detailRecordsBtn" type="button" class="${recordsBtnClass}"${recCount > 0 ? '' : ' disabled'}>📝 기록 ${recCount}건${recCount > 0 ? ' 보기' : ''}</button>
+            <div class="flex gap-2">
+              <button id="detailEditBtn" type="button" class="flex-1 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-bold active:scale-[0.99] transition">수정</button>
+              <button id="detailDeleteBtn" type="button" class="flex-1 py-2.5 rounded-xl text-xs font-bold active:scale-[0.99] transition ${isDeleteConfirming ? 'bg-rose-600 text-white shadow-sm' : 'bg-rose-50 text-rose-600 border border-rose-200'}">${isDeleteConfirming ? '정말 삭제할까요?' : '삭제'}</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function paintBookDetailModal(book) {
+      els.bookDetailContent.innerHTML = buildBookDetailHtml(book, pendingDetailDeleteId === book.id);
+
+      const closeBtn = document.getElementById('closeBookDetailBtn');
+      if (closeBtn) closeBtn.addEventListener('click', closeBookDetailModal);
+
+      const recBtn = document.getElementById('detailRecordsBtn');
+      if (recBtn) {
+        recBtn.addEventListener('click', () => {
+          if (countRecordsForBook(book.title) <= 0) return;
+          closeBookDetailModal();
+          jumpToRecordsForBook(book.title);
+        });
+      }
+
+      const editBtn = document.getElementById('detailEditBtn');
+      if (editBtn) {
+        editBtn.addEventListener('click', () => {
+          closeBookDetailModal();
+          openBookForm(book);
+        });
+      }
+
+      const delBtn = document.getElementById('detailDeleteBtn');
+      if (delBtn) {
+        delBtn.addEventListener('click', async () => {
+          if (pendingDetailDeleteId !== book.id) {
+            pendingDetailDeleteId = book.id;
+            clearTimeout(pendingDetailDeleteTimer);
+            paintBookDetailModal(book);
+            pendingDetailDeleteTimer = setTimeout(() => {
+              pendingDetailDeleteId = null;
+              if (currentDetailBookId === book.id && !els.bookDetailModal.classList.contains('hidden')) {
+                paintBookDetailModal(book);
+              }
+              renderLibraryList();
+            }, 3500);
+            return;
+          }
+          clearTimeout(pendingDetailDeleteTimer);
+          pendingDetailDeleteId = null;
+          await deleteBookFromDB(book.id);
+          books = await loadAllBooksFromDB();
+          closeBookDetailModal();
+          renderLibraryList();
+          await updateStatusHeaderUI();
+          showToast(`『${book.title}』 책을 서재에서 삭제했습니다. (글 기록은 그대로 남아 있습니다)`);
+        });
+      }
+    }
+
+    function openBookDetailModal(book) {
+      currentDetailBookId = book.id;
+      pendingDetailDeleteId = null;
+      clearTimeout(pendingDetailDeleteTimer);
+      paintBookDetailModal(book);
+      els.bookDetailModal.classList.remove('hidden');
+      document.body.style.overflow = 'hidden';
+    }
+
+    function closeBookDetailModal() {
+      els.bookDetailModal.classList.add('hidden');
+      els.bookDetailContent.innerHTML = '';
+      currentDetailBookId = null;
+      pendingDetailDeleteId = null;
+      clearTimeout(pendingDetailDeleteTimer);
+      document.body.style.overflow = '';
     }
 
     function jumpToRecordsForBook(title) {
@@ -3064,6 +3550,16 @@
         renderLibraryList();
       });
 
+      if (els.libraryGridViewBtn) els.libraryGridViewBtn.addEventListener('click', () => setLibraryViewMode('grid'));
+      if (els.libraryListViewBtn) els.libraryListViewBtn.addEventListener('click', () => setLibraryViewMode('list'));
+
+      els.bookDetailModal.addEventListener('click', (e) => {
+        if (e.target === els.bookDetailModal) closeBookDetailModal();
+      });
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && !els.bookDetailModal.classList.contains('hidden')) closeBookDetailModal();
+      });
+
       els.importCsvInput.addEventListener('change', handleImportCsvFile);
       els.toggleCsvPasteBtn.addEventListener('click', () => {
         els.csvPasteBox.classList.toggle('hidden');
@@ -3301,6 +3797,8 @@
         renderBookStatusChips();
         renderBookRatingInput();
         updateBookCoverPreview();
+        loadLibraryViewMode();
+        updateLibraryViewToggleUI();
         renderLibraryList();
         setActiveTab('records', { scrollToTop: false });
         await updateStatusHeaderUI();
