@@ -213,19 +213,19 @@
       <div class="flex-1 min-h-0 px-2 py-2">
         <div id="cropStage" class="crop-stage relative w-full h-full overflow-hidden rounded-xl bg-black/55">
           <canvas id="cropCanvas" class="absolute inset-0 w-full h-full"></canvas>
-          <div id="cropBox" class="crop-box" style="display: none;">
+          <div id="cropBox" class="crop-box" role="group" tabindex="0" aria-label="자르기 영역" style="display: none;">
             <div class="crop-grid crop-grid-v" style="left: 33.333%"></div>
             <div class="crop-grid crop-grid-v" style="left: 66.666%"></div>
             <div class="crop-grid crop-grid-h" style="top: 33.333%"></div>
             <div class="crop-grid crop-grid-h" style="top: 66.666%"></div>
-            <div class="crop-handle" data-handle="nw"><i></i></div>
-            <div class="crop-handle" data-handle="n"><i></i></div>
-            <div class="crop-handle" data-handle="ne"><i></i></div>
-            <div class="crop-handle" data-handle="e"><i></i></div>
-            <div class="crop-handle" data-handle="se"><i></i></div>
-            <div class="crop-handle" data-handle="s"><i></i></div>
-            <div class="crop-handle" data-handle="sw"><i></i></div>
-            <div class="crop-handle" data-handle="w"><i></i></div>
+            <div class="crop-handle" data-handle="nw" role="button" tabindex="0" aria-label="왼쪽 위 모서리 조절"><i></i></div>
+            <div class="crop-handle" data-handle="n" role="button" tabindex="0" aria-label="위쪽 변 조절"><i></i></div>
+            <div class="crop-handle" data-handle="ne" role="button" tabindex="0" aria-label="오른쪽 위 모서리 조절"><i></i></div>
+            <div class="crop-handle" data-handle="e" role="button" tabindex="0" aria-label="오른쪽 변 조절"><i></i></div>
+            <div class="crop-handle" data-handle="se" role="button" tabindex="0" aria-label="오른쪽 아래 모서리 조절"><i></i></div>
+            <div class="crop-handle" data-handle="s" role="button" tabindex="0" aria-label="아래쪽 변 조절"><i></i></div>
+            <div class="crop-handle" data-handle="sw" role="button" tabindex="0" aria-label="왼쪽 아래 모서리 조절"><i></i></div>
+            <div class="crop-handle" data-handle="w" role="button" tabindex="0" aria-label="왼쪽 변 조절"><i></i></div>
           </div>
         </div>
       </div>
@@ -1968,6 +1968,24 @@
         if (e.key === 'Escape' && cropState.open) {
           e.preventDefault();
           finishCrop(null);
+          return;
+        }
+        if (!cropState.open || !cropState.rect) return;
+        // 키보드로도 미세 조정 (핸들에 포커스가 있으면 크기, 아니면 이동)
+        const DIRS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+        const dir = DIRS[e.key];
+        if (!dir) return;
+        e.preventDefault();
+        const step = e.shiftKey ? 10 : 2;
+        const dx = dir[0] * step;
+        const dy = dir[1] * step;
+        const active = document.activeElement;
+        const handle = active && active.getAttribute ? active.getAttribute('data-handle') : null;
+        if (handle) {
+          setCropRect(resizeCropRect(handle, { ...cropState.rect }, dx, dy));
+        } else {
+          const r = cropState.rect;
+          setCropRect({ x: r.x + dx, y: r.y + dy, w: r.w, h: r.h });
         }
       });
     }
