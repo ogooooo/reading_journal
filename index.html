@@ -57,6 +57,79 @@
     .cover-2x3 { aspect-ratio: 2 / 3; }
     .book-star-base { color: #cbd5e1; }
     .book-star-fill { color: #f59e0b; }
+
+    /* ---- ✂️ 사진 자르기(크롭) UI ---- */
+    #cropModal { overscroll-behavior: contain; }
+    .crop-stage {
+      touch-action: none;
+      -webkit-user-select: none;
+      user-select: none;
+      -webkit-touch-callout: none;
+    }
+    .crop-box {
+      position: absolute;
+      display: none;
+      border: 1.5px solid rgba(255, 255, 255, 0.95);
+      box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.58);
+      touch-action: none;
+      cursor: move;
+    }
+    .crop-grid {
+      position: absolute;
+      background: rgba(255, 255, 255, 0.3);
+      pointer-events: none;
+    }
+    .crop-grid.crop-grid-v { top: 0; bottom: 0; width: 1px; }
+    .crop-grid.crop-grid-h { left: 0; right: 0; height: 1px; }
+    .crop-handle {
+      position: absolute;
+      width: 44px;
+      height: 44px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      touch-action: none;
+    }
+    .crop-handle i {
+      display: block;
+      background: #fff;
+      border-radius: 3px;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+    }
+    .crop-handle[data-handle="nw"] { left: 0; top: 0; transform: translate(-50%, -50%); cursor: nwse-resize; }
+    .crop-handle[data-handle="ne"] { right: 0; top: 0; transform: translate(50%, -50%); cursor: nesw-resize; }
+    .crop-handle[data-handle="sw"] { left: 0; bottom: 0; transform: translate(-50%, 50%); cursor: nesw-resize; }
+    .crop-handle[data-handle="se"] { right: 0; bottom: 0; transform: translate(50%, 50%); cursor: nwse-resize; }
+    .crop-handle[data-handle="n"] { left: 50%; top: 0; transform: translate(-50%, -50%); cursor: ns-resize; }
+    .crop-handle[data-handle="s"] { left: 50%; bottom: 0; transform: translate(-50%, 50%); cursor: ns-resize; }
+    .crop-handle[data-handle="w"] { left: 0; top: 50%; transform: translate(-50%, -50%); cursor: ew-resize; }
+    .crop-handle[data-handle="e"] { right: 0; top: 50%; transform: translate(50%, -50%); cursor: ew-resize; }
+    .crop-handle[data-handle="n"] i,
+    .crop-handle[data-handle="s"] i { width: 30px; height: 6px; }
+    .crop-handle[data-handle="e"] i,
+    .crop-handle[data-handle="w"] i { width: 6px; height: 30px; }
+    .crop-handle[data-handle="nw"] i,
+    .crop-handle[data-handle="ne"] i,
+    .crop-handle[data-handle="sw"] i,
+    .crop-handle[data-handle="se"] i { width: 18px; height: 18px; }
+    .crop-chip {
+      flex: 0 0 auto;
+      padding: 0.45rem 0.75rem;
+      border-radius: 0.85rem;
+      background: rgba(255, 255, 255, 0.12);
+      border: 1px solid transparent;
+      color: #e2e8f0;
+      font-size: 11px;
+      font-weight: 700;
+      white-space: nowrap;
+      transition: background 0.15s, color 0.15s;
+    }
+    .crop-chip.active {
+      background: #f59e0b;
+      border-color: #fbbf24;
+      color: #fff;
+      box-shadow: 0 4px 12px rgba(245, 158, 11, 0.3);
+    }
   </style>
 </head>
 <body class="min-h-screen pb-24">
@@ -121,6 +194,56 @@
         닫기 ✕
       </button>
       <img id="modalImagePreview" src="" alt="페이지 사진 확대" class="max-h-[78vh] w-auto rounded-2xl shadow-2xl object-contain bg-slate-900" />
+    </div>
+  </div>
+
+  <!-- ✂️ 사진 자르기(크롭) 모달 — 캡처/책 페이지 사진에서 필요한 부분만 잘라내기 -->
+  <div id="cropModal" class="fixed inset-0 z-[60] hidden bg-slate-950" role="dialog" aria-modal="true" aria-label="사진 자르기">
+    <div class="flex flex-col w-full h-[100dvh] max-w-3xl mx-auto">
+      <!-- 상단 바: 제목 · 진행 표시 · 건너뛰기 · 닫기 -->
+      <div class="shrink-0 flex items-center gap-2 px-3 py-2.5 border-b border-white/10">
+        <span class="text-white text-sm font-bold">✂️ 사진 자르기</span>
+        <span id="cropProgressText" class="hidden px-2 py-0.5 rounded-lg bg-white/15 text-white/90 text-[11px] font-bold">1 / 1</span>
+        <span id="cropFileNameText" class="hidden truncate max-w-[30%] text-[10px] text-white/45"></span>
+        <button id="cropSkipBtn" type="button" class="ml-auto hidden px-2.5 py-1.5 rounded-lg bg-white/10 text-white/85 text-[11px] font-semibold active:scale-95 transition">이 사진 건너뛰기</button>
+        <button id="cropCloseBtn" type="button" class="px-3 py-1.5 rounded-lg bg-white/10 text-white text-xs font-bold active:scale-95 transition">✕</button>
+      </div>
+
+      <!-- 이미지 + 크롭 박스 스테이지 -->
+      <div class="flex-1 min-h-0 px-2 py-2">
+        <div id="cropStage" class="crop-stage relative w-full h-full overflow-hidden rounded-xl bg-black/55">
+          <canvas id="cropCanvas" class="absolute inset-0 w-full h-full"></canvas>
+          <div id="cropBox" class="crop-box" role="group" tabindex="0" aria-label="자르기 영역" style="display: none;">
+            <div class="crop-grid crop-grid-v" style="left: 33.333%"></div>
+            <div class="crop-grid crop-grid-v" style="left: 66.666%"></div>
+            <div class="crop-grid crop-grid-h" style="top: 33.333%"></div>
+            <div class="crop-grid crop-grid-h" style="top: 66.666%"></div>
+            <div class="crop-handle" data-handle="nw" role="button" tabindex="0" aria-label="왼쪽 위 모서리 조절"><i></i></div>
+            <div class="crop-handle" data-handle="n" role="button" tabindex="0" aria-label="위쪽 변 조절"><i></i></div>
+            <div class="crop-handle" data-handle="ne" role="button" tabindex="0" aria-label="오른쪽 위 모서리 조절"><i></i></div>
+            <div class="crop-handle" data-handle="e" role="button" tabindex="0" aria-label="오른쪽 변 조절"><i></i></div>
+            <div class="crop-handle" data-handle="se" role="button" tabindex="0" aria-label="오른쪽 아래 모서리 조절"><i></i></div>
+            <div class="crop-handle" data-handle="s" role="button" tabindex="0" aria-label="아래쪽 변 조절"><i></i></div>
+            <div class="crop-handle" data-handle="sw" role="button" tabindex="0" aria-label="왼쪽 아래 모서리 조절"><i></i></div>
+            <div class="crop-handle" data-handle="w" role="button" tabindex="0" aria-label="왼쪽 변 조절"><i></i></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 하단 컨트롤: 비율 칩 · 회전/전체 선택 · 액션 -->
+      <div class="shrink-0 px-3 pt-1 pb-[calc(0.85rem+env(safe-area-inset-bottom))] space-y-2.5">
+        <div id="cropAspectRow" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar"></div>
+        <div class="flex items-center gap-1.5">
+          <button id="cropRotateBtn" type="button" class="px-3 py-2 rounded-xl bg-white/10 text-white/90 text-[11px] font-bold active:scale-95 transition">↻ 회전</button>
+          <button id="cropResetBtn" type="button" class="px-3 py-2 rounded-xl bg-white/10 text-white/90 text-[11px] font-bold active:scale-95 transition">전체 선택</button>
+          <span id="cropHintText" class="ml-auto text-[10px] leading-tight text-white/55 text-right"></span>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <button id="cropCancelBtn" type="button" class="px-3.5 py-3 rounded-2xl bg-white/10 text-white/85 text-xs font-bold active:scale-95 transition">취소</button>
+          <button id="cropOriginalBtn" type="button" class="flex-1 px-3 py-3 rounded-2xl border border-white/30 text-white text-xs font-bold active:scale-95 transition">원본 그대로</button>
+          <button id="cropApplyBtn" type="button" class="flex-[1.2] px-3 py-3 rounded-2xl bg-amber-500 text-white text-xs font-extrabold shadow-lg shadow-amber-500/25 active:scale-95 transition">자르기 적용</button>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -677,6 +800,23 @@
       imageModal: document.getElementById('imageModal'),
       modalImagePreview: document.getElementById('modalImagePreview'),
       closeImageModalBtn: document.getElementById('closeImageModalBtn'),
+
+      // ✂️ 사진 자르기(크롭)
+      cropModal: document.getElementById('cropModal'),
+      cropCanvas: document.getElementById('cropCanvas'),
+      cropStage: document.getElementById('cropStage'),
+      cropBox: document.getElementById('cropBox'),
+      cropAspectRow: document.getElementById('cropAspectRow'),
+      cropProgressText: document.getElementById('cropProgressText'),
+      cropFileNameText: document.getElementById('cropFileNameText'),
+      cropSkipBtn: document.getElementById('cropSkipBtn'),
+      cropCloseBtn: document.getElementById('cropCloseBtn'),
+      cropRotateBtn: document.getElementById('cropRotateBtn'),
+      cropResetBtn: document.getElementById('cropResetBtn'),
+      cropApplyBtn: document.getElementById('cropApplyBtn'),
+      cropOriginalBtn: document.getElementById('cropOriginalBtn'),
+      cropCancelBtn: document.getElementById('cropCancelBtn'),
+      cropHintText: document.getElementById('cropHintText'),
       bookDetailModal: document.getElementById('bookDetailModal'),
       bookDetailContent: document.getElementById('bookDetailContent'),
 
@@ -1229,6 +1369,627 @@
       });
     }
 
+    // ---- ✂️ 사진 자르기(크롭) ----
+    // 외부 라이브러리 없이 canvas + PointerEvent 만으로 동작합니다.
+    // 크롭 박스는 화면(canvas CSS 픽셀) 좌표로 다루고, 적용할 때만 원본 픽셀로 환산합니다.
+    const CROP_EXPORT_MAX_DIM = 2400; // 중간 캔버스(회전 이미지)의 최대 변
+    const CROP_MIN_SIZE = 36; // 크롭 박스 최소 크기(화면 px)
+    const CROP_RATIO_OPTIONS = [
+      { ratio: 0, label: '자유' },
+      { ratio: 2 / 3, label: '2:3 표지' },
+      { ratio: 1, label: '1:1' },
+      { ratio: 4 / 3, label: '4:3' },
+      { ratio: 3 / 4, label: '3:4' }
+    ];
+    const cropState = {
+      open: false,
+      img: null,
+      iw: 0,
+      ih: 0,
+      rot: 0,
+      ratio: 0,
+      rect: null,
+      bounds: null,
+      scale: 1,
+      dx: 0,
+      dy: 0,
+      drag: null,
+      resolve: null
+    };
+
+    function clampNum(value, min, max) {
+      if (max < min) return min;
+      return Math.min(Math.max(value, min), max);
+    }
+
+    function cropUiReady() {
+      return !!(els.cropModal && els.cropCanvas && els.cropStage && els.cropBox);
+    }
+
+    function fileToDataUrl(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = (e) => resolve(e.target.result);
+        reader.onerror = () => reject(new Error('파일을 읽을 수 없습니다.'));
+        reader.readAsDataURL(file);
+      });
+    }
+
+    // 자르기 결과물을 페이지 사진 첨부 항목으로 만든다 (기존 preparePhotoForAi 결과와 같은 형태)
+    function makePhotoEntry(dataUrl, name) {
+      return {
+        id: `photo_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        dataUrl,
+        mimeType: 'image/jpeg',
+        name: name || '페이지 사진',
+        alreadyCompressed: false
+      };
+    }
+
+    // 현재 박스 안에서 주어진 비율에 맞는 가장 큰 사각형(중심 유지)
+    function rectWithRatio(rect, bounds, ratio) {
+      const cx = rect.x + rect.w / 2;
+      const cy = rect.y + rect.h / 2;
+      let w = Math.min(rect.w, bounds.w, bounds.h * ratio);
+      let h = w / ratio;
+      if (h > rect.h) {
+        h = Math.min(rect.h, bounds.h);
+        w = h * ratio;
+      }
+      if (w > bounds.w) {
+        w = bounds.w;
+        h = w / ratio;
+      }
+      const x = clampNum(cx - w / 2, bounds.x, bounds.x + bounds.w - w);
+      const y = clampNum(cy - h / 2, bounds.y, bounds.y + bounds.h - h);
+      return { x, y, w, h };
+    }
+
+    function sanitizeCropRect(x, y, w, h) {
+      const b = cropState.bounds;
+      if (!b) return null;
+      const minSize = Math.min(CROP_MIN_SIZE, b.w / 2, b.h / 2);
+      const ratio = cropState.ratio;
+      w = clampNum(w, minSize, b.w);
+      h = clampNum(h, minSize, b.h);
+      if (ratio > 0) {
+        if (w / h > ratio) w = h * ratio;
+        else h = w / ratio;
+        const maxW = Math.min(b.w, b.h * ratio);
+        if (w > maxW) {
+          w = maxW;
+          h = w / ratio;
+        }
+        if (h > b.h) {
+          h = b.h;
+          w = h * ratio;
+        }
+      }
+      x = clampNum(x, b.x, b.x + b.w - w);
+      y = clampNum(y, b.y, b.y + b.h - h);
+      return { x, y, w, h };
+    }
+
+    function setCropRect(rect) {
+      if (!rect) return;
+      const safe = sanitizeCropRect(rect.x, rect.y, rect.w, rect.h);
+      if (!safe) return;
+      cropState.rect = safe;
+      renderCropBox();
+    }
+
+    function renderCropBox() {
+      const r = cropState.rect;
+      if (!r || !els.cropBox) return;
+      els.cropBox.style.display = 'block';
+      els.cropBox.style.left = `${r.x}px`;
+      els.cropBox.style.top = `${r.y}px`;
+      els.cropBox.style.width = `${r.w}px`;
+      els.cropBox.style.height = `${r.h}px`;
+    }
+
+    function initCropRect() {
+      const b = cropState.bounds;
+      if (!b) return;
+      cropState.rect = cropState.ratio > 0
+        ? rectWithRatio(b, b, cropState.ratio)
+        : { x: b.x, y: b.y, w: b.w, h: b.h };
+      setCropRect(cropState.rect);
+    }
+
+    function renderCropAspectChips() {
+      if (!els.cropAspectRow) return;
+      els.cropAspectRow.innerHTML = '';
+      CROP_RATIO_OPTIONS.forEach((opt) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.textContent = opt.label;
+        btn.className = Math.abs(opt.ratio - cropState.ratio) < 0.001 ? 'crop-chip active' : 'crop-chip';
+        btn.addEventListener('click', () => {
+          cropState.ratio = opt.ratio;
+          renderCropAspectChips();
+          if (!cropState.bounds) return;
+          if (opt.ratio > 0) {
+            const base = cropState.rect || cropState.bounds;
+            setCropRect(rectWithRatio(base, cropState.bounds, opt.ratio));
+          } else if (cropState.rect) {
+            setCropRect(cropState.rect);
+          }
+        });
+        els.cropAspectRow.appendChild(btn);
+      });
+    }
+
+    // 이미지를 스테이지에 맞춰 그리기 (회전 반영) + 표시 좌표계 갱신
+    function drawCropCanvas() {
+      if (!cropState.img || !cropUiReady()) return;
+      const stage = els.cropStage;
+      const canvas = els.cropCanvas;
+      const W = stage.clientWidth;
+      const H = stage.clientHeight;
+      if (!W || !H) return;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.round(W * dpr);
+      canvas.height = Math.round(H * dpr);
+      const ctx = canvas.getContext('2d');
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, W, H);
+
+      const iw = cropState.iw;
+      const ih = cropState.ih;
+      const rot = cropState.rot;
+      const Wr = rot % 180 === 0 ? iw : ih;
+      const Hr = rot % 180 === 0 ? ih : iw;
+      const s = Math.min(W / Wr, H / Hr);
+      const dw = Wr * s;
+      const dh = Hr * s;
+      const dx = (W - dw) / 2;
+      const dy = (H - dh) / 2;
+      cropState.scale = s;
+      cropState.dx = dx;
+      cropState.dy = dy;
+      cropState.bounds = { x: dx, y: dy, w: dw, h: dh };
+
+      ctx.save();
+      ctx.translate(dx + dw / 2, dy + dh / 2);
+      ctx.rotate((rot * Math.PI) / 180);
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(cropState.img, -(iw * s) / 2, -(ih * s) / 2, iw * s, ih * s);
+      ctx.restore();
+
+      if (cropState.rect) {
+        setCropRect(cropState.rect);
+      } else {
+        initCropRect();
+      }
+    }
+
+    // 잘라낸 사진을 data URL(JPEG)로 만들기
+    function buildCroppedDataUrl(rect) {
+      const iw = cropState.iw;
+      const ih = cropState.ih;
+      const rot = cropState.rot;
+      const s = cropState.scale;
+      const Wr = rot % 180 === 0 ? iw : ih;
+      const k = Math.min(1, CROP_EXPORT_MAX_DIM / Math.max(Wr, rot % 180 === 0 ? ih : iw));
+
+      // 1) 회전을 반영한 원본 해상도(또는 최대 2400px) 캔버스
+      const rotated = document.createElement('canvas');
+      const rw = Math.max(1, Math.round(((rot % 180 === 0 ? iw : ih) * k)));
+      const rh = Math.max(1, Math.round(((rot % 180 === 0 ? ih : iw) * k)));
+      rotated.width = rw;
+      rotated.height = rh;
+      const rctx = rotated.getContext('2d');
+      rctx.fillStyle = '#ffffff';
+      rctx.fillRect(0, 0, rw, rh);
+      rctx.imageSmoothingQuality = 'high';
+      rctx.save();
+      rctx.translate(rw / 2, rh / 2);
+      rctx.rotate((rot * Math.PI) / 180);
+      rctx.drawImage(cropState.img, -(iw * k) / 2, -(ih * k) / 2, iw * k, ih * k);
+      rctx.restore();
+
+      // 2) 화면 좌표 → 회전 원본 좌표(픽셀) 환산 후 잘라내기
+      const natX = (rect.x - cropState.dx) / s;
+      const natY = (rect.y - cropState.dy) / s;
+      const natW = rect.w / s;
+      const natH = rect.h / s;
+      const outW = Math.max(1, Math.round(natW * k));
+      const outH = Math.max(1, Math.round(natH * k));
+      const out = document.createElement('canvas');
+      out.width = outW;
+      out.height = outH;
+      const octx = out.getContext('2d');
+      octx.fillStyle = '#ffffff';
+      octx.fillRect(0, 0, outW, outH);
+      octx.imageSmoothingQuality = 'high';
+      octx.drawImage(rotated, natX * k, natY * k, natW * k, natH * k, 0, 0, outW, outH);
+      return out.toDataURL('image/jpeg', 0.92);
+    }
+
+    function cropPointerPos(e) {
+      const box = els.cropCanvas.getBoundingClientRect();
+      return { x: e.clientX - box.left, y: e.clientY - box.top };
+    }
+
+    // 핸들 드래그 계산 (비율 고정 / 자유 모두)
+    function resizeCropRect(handle, start, dx, dy) {
+      const b = cropState.bounds;
+      const ratio = cropState.ratio;
+      const west = handle.indexOf('w') !== -1;
+      const east = handle.indexOf('e') !== -1;
+      const north = handle.indexOf('n') !== -1;
+      const south = handle.indexOf('s') !== -1;
+      const minSize = Math.min(CROP_MIN_SIZE, b.w / 2, b.h / 2);
+
+      if (ratio <= 0) {
+        const x1 = west ? start.x + dx : start.x;
+        const x2 = east ? start.x + start.w + dx : start.x + start.w;
+        const y1 = north ? start.y + dy : start.y;
+        const y2 = south ? start.y + start.h + dy : start.y + start.h;
+        return { x: Math.min(x1, x2), y: Math.min(y1, y2), w: Math.abs(x2 - x1), h: Math.abs(y2 - y1) };
+      }
+
+      const anchorX = west ? start.x + start.w : start.x;
+      const anchorY = north ? start.y + start.h : start.y;
+      const availW = west ? anchorX - b.x : b.x + b.w - anchorX;
+      const availH = north ? anchorY - b.y : b.y + b.h - anchorY;
+      let w;
+      let h;
+
+      if ((east || west) && (north || south)) {
+        w = Math.max(start.w + (east ? dx : -dx), minSize);
+        h = Math.max(start.h + (south ? dy : -dy), minSize);
+        if (w / h > ratio) w = h * ratio;
+        else h = w / ratio;
+        if (w > availW) {
+          w = availW;
+          h = w / ratio;
+        }
+        if (h > availH) {
+          h = availH;
+          w = h * ratio;
+        }
+        return { x: west ? anchorX - w : anchorX, y: north ? anchorY - h : anchorY, w, h };
+      }
+
+      if (east || west) {
+        w = Math.min(Math.max(start.w + (east ? dx : -dx), minSize), availW);
+        h = w / ratio;
+        if (h > b.h) {
+          h = b.h;
+          w = h * ratio;
+        }
+        const cy = start.y + start.h / 2;
+        return {
+          x: west ? anchorX - w : anchorX,
+          y: clampNum(cy - h / 2, b.y, b.y + b.h - h),
+          w,
+          h
+        };
+      }
+
+      h = Math.min(Math.max(start.h + (south ? dy : -dy), minSize), availH);
+      w = h * ratio;
+      if (w > b.w) {
+        w = b.w;
+        h = w / ratio;
+      }
+      const cx = start.x + start.w / 2;
+      return {
+        x: clampNum(cx - w / 2, b.x, b.x + b.w - w),
+        y: north ? anchorY - h : anchorY,
+        w,
+        h
+      };
+    }
+
+    function onCropPointerDown(e) {
+      if (!cropState.open || !cropState.rect) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      const pt = cropPointerPos(e);
+      const handleEl = e.target && e.target.closest ? e.target.closest('[data-handle]') : null;
+      const inBox = !!(els.cropBox && els.cropBox.contains(e.target));
+      e.preventDefault();
+      try {
+        els.cropStage.setPointerCapture(e.pointerId);
+      } catch (err) {
+        /* setPointerCapture 미지원 시 무시 */
+      }
+      if (handleEl) {
+        cropState.drag = {
+          mode: 'resize',
+          handle: handleEl.getAttribute('data-handle'),
+          sx: pt.x,
+          sy: pt.y,
+          start: { ...cropState.rect }
+        };
+      } else if (inBox) {
+        cropState.drag = { mode: 'move', sx: pt.x, sy: pt.y, start: { ...cropState.rect } };
+      } else {
+        cropState.drag = { mode: 'new', sx: pt.x, sy: pt.y, start: { ...cropState.rect }, active: false };
+      }
+    }
+
+    function onCropPointerMove(e) {
+      const drag = cropState.drag;
+      if (!drag) return;
+      e.preventDefault();
+      const b = cropState.bounds;
+      if (!b) return;
+      const pt = cropPointerPos(e);
+      const dx = pt.x - drag.sx;
+      const dy = pt.y - drag.sy;
+
+      if (drag.mode === 'move') {
+        setCropRect({
+          x: clampNum(drag.start.x + dx, b.x, b.x + b.w - drag.start.w),
+          y: clampNum(drag.start.y + dy, b.y, b.y + b.h - drag.start.h),
+          w: drag.start.w,
+          h: drag.start.h
+        });
+        return;
+      }
+      if (drag.mode === 'resize') {
+        setCropRect(resizeCropRect(drag.handle, drag.start, dx, dy));
+        return;
+      }
+      // 바깥을 끌어 새 영역 그리기 (작은 흔들림은 무시)
+      if (!drag.active && Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+      drag.active = true;
+      const x1 = clampNum(drag.sx, b.x, b.x + b.w);
+      const y1 = clampNum(drag.sy, b.y, b.y + b.h);
+      const x2 = clampNum(drag.sx + dx, b.x, b.x + b.w);
+      const y2 = clampNum(drag.sy + dy, b.y, b.y + b.h);
+      let x = Math.min(x1, x2);
+      let y = Math.min(y1, y2);
+      let w = Math.abs(x2 - x1);
+      let h = Math.abs(y2 - y1);
+      if (cropState.ratio > 0) {
+        if (w / h > cropState.ratio) w = h * cropState.ratio;
+        else h = w / cropState.ratio;
+        if (x2 < x1) x = x1 - w;
+        if (y2 < y1) y = y1 - h;
+      }
+      setCropRect({ x, y, w, h });
+    }
+
+    function onCropPointerUp(e) {
+      if (!cropState.drag) return;
+      cropState.drag = null;
+      try {
+        els.cropStage.releasePointerCapture(e.pointerId);
+      } catch (err) {
+        /* 무시 */
+      }
+    }
+
+    function finishCrop(result) {
+      if (!cropState.open) return;
+      const resolve = cropState.resolve;
+      cropState.open = false;
+      cropState.resolve = null;
+      cropState.drag = null;
+      cropState.img = null;
+      cropState.rect = null;
+      cropState.bounds = null;
+      if (els.cropModal) els.cropModal.classList.add('hidden');
+      if (els.cropBox) els.cropBox.style.display = 'none';
+      document.body.classList.remove('overflow-hidden');
+      if (els.cropCanvas) {
+        els.cropCanvas.width = 1;
+        els.cropCanvas.height = 1;
+      }
+      if (resolve) resolve(result);
+    }
+
+    // 크롭 모달 열기 → 사용자의 선택을 Promise로 반환
+    //  { action: 'apply', dataUrl } | { action: 'original' } | { action: 'skip' } | null(취소)
+    function openCropper(options) {
+      const opts = options || {};
+      if (!cropUiReady()) return Promise.resolve({ action: 'original' });
+      if (cropState.open) finishCrop(null);
+      return new Promise((resolve) => {
+        const img = new Image();
+        img.onload = () => {
+          cropState.img = img;
+          cropState.iw = img.naturalWidth || img.width;
+          cropState.ih = img.naturalHeight || img.height;
+          cropState.rot = 0;
+          cropState.ratio = opts.ratio || 0;
+          cropState.rect = null;
+          cropState.bounds = null;
+          cropState.drag = null;
+          cropState.resolve = resolve;
+          cropState.open = true;
+
+          els.cropModal.classList.remove('hidden');
+          document.body.classList.add('overflow-hidden');
+          els.cropProgressText.textContent = opts.progressText || '';
+          els.cropProgressText.classList.toggle('hidden', !opts.progressText);
+          if (els.cropFileNameText) {
+            els.cropFileNameText.textContent = opts.fileName || '';
+            els.cropFileNameText.classList.toggle('hidden', !opts.fileName);
+          }
+          els.cropSkipBtn.classList.toggle('hidden', !opts.showSkip);
+          els.cropHintText.textContent = opts.hint || '';
+          renderCropAspectChips();
+
+          const paint = () => {
+            if (!cropState.open) return;
+            drawCropCanvas();
+          };
+          requestAnimationFrame(() => {
+            paint();
+            requestAnimationFrame(paint);
+          });
+          // 모바일에서 주소창·툴바 때문에 높이가 늦게 잡히는 경우 대비
+          setTimeout(paint, 180);
+        };
+        img.onerror = () => resolve(null);
+        img.src = opts.dataUrl;
+      });
+    }
+
+    // 페이지 사진 여러 장을 순서대로 자르기 → 첨부 목록에 추가
+    async function handlePagePhotoFiles(fileList, inputEl) {
+      const files = Array.from(fileList || []).filter((f) => f && (!f.type || f.type.startsWith('image/')));
+      if (inputEl) inputEl.value = '';
+      if (files.length === 0) return;
+
+      const total = files.length;
+      let cropped = 0;
+      let original = 0;
+      let skipped = 0;
+      let cancelled = false;
+
+      for (let i = 0; i < total; i += 1) {
+        const file = files[i];
+        let dataUrl;
+        try {
+          dataUrl = await fileToDataUrl(file);
+        } catch (err) {
+          console.error(err);
+          skipped += 1;
+          continue;
+        }
+        const result = await openCropper({
+          dataUrl,
+          ratio: 0,
+          progressText: total > 1 ? `${i + 1} / ${total}` : '',
+          showSkip: total > 1,
+          fileName: total > 1 ? (file.name || '') : '',
+          hint: '필요한 부분만 남기고 잘라 보세요.'
+        });
+
+        if (!result) {
+          cancelled = true;
+          skipped += total - i;
+          break;
+        }
+        if (result.action === 'skip') {
+          skipped += 1;
+          continue;
+        }
+        try {
+          if (result.action === 'original') {
+            currentPhotos.push(await preparePhotoForAi(file));
+            original += 1;
+          } else {
+            const compressed = await compressDataUrlForStorage(result.dataUrl, 1600, 0.85);
+            currentPhotos.push(makePhotoEntry(compressed, file.name));
+            cropped += 1;
+          }
+          renderPhotoPreviews();
+        } catch (err) {
+          console.error('사진 추가 오류:', err);
+          skipped += 1;
+        }
+      }
+
+      const added = cropped + original;
+      if (added === 0 && !cancelled) {
+        showToast('추가된 사진이 없습니다.');
+        return;
+      }
+      if (added === 0) return;
+      const parts = [`사진 ${added}장을 첨부했습니다.`];
+      if (cropped > 0 && original > 0) parts.push(`자르기 ${cropped}장 · 원본 ${original}장`);
+      if (skipped > 0) parts.push(`건너뜀 ${skipped}장`);
+      showToast(parts.join(' · '));
+    }
+
+    // 이미 첨부한 사진 다시 자르기
+    async function recropPhoto(index) {
+      const photo = currentPhotos[index];
+      if (!photo) return;
+      const result = await openCropper({
+        dataUrl: photo.dataUrl,
+        ratio: 0,
+        hint: '이미 올린 사진도 다시 잘라낼 수 있습니다.'
+      });
+      if (!result || result.action !== 'apply') return;
+      try {
+        const compressed = await compressDataUrlForStorage(result.dataUrl, 1600, 0.85);
+        photo.dataUrl = compressed;
+        photo.alreadyCompressed = false;
+        renderPhotoPreviews();
+        showToast('사진을 다시 잘랐습니다.');
+      } catch (err) {
+        console.error('다시 자르기 오류:', err);
+        showToast('사진을 자르지 못했습니다.');
+      }
+    }
+
+    function bindCropEvents() {
+      if (!cropUiReady()) return;
+
+      els.cropCloseBtn.addEventListener('click', () => finishCrop(null));
+      els.cropCancelBtn.addEventListener('click', () => finishCrop(null));
+      els.cropSkipBtn.addEventListener('click', () => finishCrop({ action: 'skip' }));
+      els.cropOriginalBtn.addEventListener('click', () => finishCrop({ action: 'original' }));
+      els.cropApplyBtn.addEventListener('click', () => {
+        if (!cropState.rect) {
+          finishCrop({ action: 'skip' });
+          return;
+        }
+        try {
+          const dataUrl = buildCroppedDataUrl(cropState.rect);
+          finishCrop({ action: 'apply', dataUrl });
+        } catch (err) {
+          console.error('자르기 오류:', err);
+          showToast('사진을 자르지 못했습니다. 원본을 사용해 주세요.');
+        }
+      });
+      els.cropRotateBtn.addEventListener('click', () => {
+        cropState.rot = (cropState.rot + 90) % 360;
+        cropState.rect = null;
+        drawCropCanvas();
+      });
+      els.cropResetBtn.addEventListener('click', () => {
+        initCropRect();
+      });
+
+      els.cropStage.addEventListener('pointerdown', onCropPointerDown);
+      els.cropStage.addEventListener('pointermove', onCropPointerMove);
+      els.cropStage.addEventListener('pointerup', onCropPointerUp);
+      els.cropStage.addEventListener('pointercancel', onCropPointerUp);
+      els.cropStage.addEventListener('contextmenu', (e) => {
+        if (cropState.open) e.preventDefault();
+      });
+
+      window.addEventListener('resize', () => {
+        if (cropState.open) drawCropCanvas();
+      });
+      window.addEventListener('orientationchange', () => {
+        if (cropState.open) setTimeout(drawCropCanvas, 250);
+      });
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && cropState.open) {
+          e.preventDefault();
+          finishCrop(null);
+          return;
+        }
+        if (!cropState.open || !cropState.rect) return;
+        // 키보드로도 미세 조정 (핸들에 포커스가 있으면 크기, 아니면 이동)
+        const DIRS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+        const dir = DIRS[e.key];
+        if (!dir) return;
+        e.preventDefault();
+        const step = e.shiftKey ? 10 : 2;
+        const dx = dir[0] * step;
+        const dy = dir[1] * step;
+        const active = document.activeElement;
+        const handle = active && active.getAttribute ? active.getAttribute('data-handle') : null;
+        if (handle) {
+          setCropRect(resizeCropRect(handle, { ...cropState.rect }, dx, dy));
+        } else {
+          const r = cropState.rect;
+          setCropRect({ x: r.x + dx, y: r.y + dy, w: r.w, h: r.h });
+        }
+      });
+    }
+
     // 첨부 사진 썸네일 및 순서 이동(▲/▼)/삭제 렌더링
     function renderPhotoPreviews() {
       els.photoCountBadge.textContent = `${currentPhotos.length}장 첨부됨`;
@@ -1286,6 +2047,15 @@
           renderPhotoPreviews();
         });
 
+        const cropBtn = document.createElement('button');
+        cropBtn.type = 'button';
+        cropBtn.textContent = '✂️';
+        cropBtn.title = '이 사진 자르기';
+        cropBtn.className = 'px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 text-xs font-bold active:scale-95';
+        cropBtn.addEventListener('click', () => {
+          recropPhoto(index);
+        });
+
         const delBtn = document.createElement('button');
         delBtn.type = 'button';
         delBtn.textContent = '삭제';
@@ -1295,7 +2065,7 @@
           renderPhotoPreviews();
         });
 
-        btnRow.append(upBtn, downBtn, delBtn);
+        btnRow.append(upBtn, downBtn, cropBtn, delBtn);
         infoBox.append(titleLine, btnRow);
         card.append(thumb, infoBox);
         els.photoPreviewGrid.appendChild(card);
@@ -2361,13 +3131,18 @@
       }
       showToast('표지 이미지를 불러오는 중...');
       try {
-        const dataUrl = await new Promise((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onload = (e) => resolve(e.target.result);
-          reader.onerror = () => reject(new Error('표지 파일을 읽을 수 없습니다.'));
-          reader.readAsDataURL(file);
-        });
-        bookFormCoverUrl = await compressDataUrlForStorage(dataUrl, 600, 0.8);
+        const dataUrl = await fileToDataUrl(file);
+        let sourceUrl = dataUrl;
+        if (cropUiReady()) {
+          const result = await openCropper({
+            dataUrl,
+            ratio: 2 / 3,
+            hint: '책 표지는 2:3 비율을 권장합니다.'
+          });
+          if (!result || result.action === 'skip') return;
+          if (result.action === 'apply') sourceUrl = result.dataUrl;
+        }
+        bookFormCoverUrl = await compressDataUrlForStorage(sourceUrl, 600, 0.8);
         updateBookCoverPreview();
         showToast('표지 이미지를 올렸습니다.');
       } catch (err) {
@@ -3614,23 +4389,11 @@
         }
       });
 
-      // 여러 장의 페이지 사진 추가 및 이어찍기
+      // 여러 장의 페이지 사진 추가 및 이어찍기 (사진마다 ✂️ 자르기 모달이 순서대로 열림)
       els.pagePhotoInput.addEventListener('change', async (e) => {
         const files = Array.from(e.target.files || []);
         if (files.length === 0) return;
-
-        showToast(`사진 ${files.length}장을 불러오는 중...`);
-        for (const file of files) {
-          try {
-            const prepared = await preparePhotoForAi(file);
-            currentPhotos.push(prepared);
-          } catch (err) {
-            console.error(err);
-          }
-        }
-        renderPhotoPreviews();
-        showToast(`사진 ${files.length}장이 추가되었습니다.`);
-        e.target.value = '';
+        await handlePagePhotoFiles(files, els.pagePhotoInput);
       });
 
       // 사진 압축 저장 체크박스 변경
@@ -3770,6 +4533,9 @@
 
       // 내 서재(탭 · 책 폼 · 카카오 책 검색 · CSV 가져오기) 이벤트
       bindLibraryEvents();
+
+      // ✂️ 사진 자르기 모달 이벤트
+      bindCropEvents();
     }
 
     // 앱 초기화
