@@ -59,12 +59,55 @@
     .book-star-fill { color: #f59e0b; }
 
     /* ---- ✂️ 사진 자르기(크롭) UI ---- */
-    #cropModal { overscroll-behavior: contain; }
-    .crop-stage {
+    /* iOS Safari(iOS WebKit)에서 드래그 중 페이지 스크롤·러버밴드 바운스·더블탭 줌·텍스트 선택이
+       따라 움직이지 않도록 모달 전체와 크롭 스테이지에 제스처 차단을 건다.
+       touch-action은 버튼 '탭(=click)'에는 영향을 주지 않고 팬/줌 제스처만 막는다. */
+    #cropModal {
+      overscroll-behavior: contain;
       touch-action: none;
       -webkit-user-select: none;
       user-select: none;
       -webkit-touch-callout: none;
+      -webkit-user-drag: none;
+    }
+    #cropModal img,
+    #cropModal canvas {
+      -webkit-user-drag: none;
+      -webkit-user-select: none;
+      user-select: none;
+    }
+    /* 하단 비율 칩 줄만 가로 스크롤 허용 */
+    #cropAspectRow {
+      touch-action: pan-x;
+      overscroll-behavior-x: contain;
+    }
+    .crop-stage,
+    #cropStage,
+    #cropCanvas,
+    .crop-box,
+    .crop-handle {
+      touch-action: none;
+      -webkit-user-select: none;
+      user-select: none;
+      -webkit-touch-callout: none;
+      -webkit-user-drag: none;
+    }
+    .crop-stage { overscroll-behavior: none; }
+    /* 크롭 모달이 열려 있는 동안 문서 스크롤 잠금.
+       iOS Safari는 body{overflow:hidden} 만으로는 스크롤/바운스가 막히지 않아
+       position:fixed + top:-scrollY 로 고정하고, 닫을 때 원래 위치로 되돌린다. */
+    html.rj-scroll-locked,
+    body.rj-scroll-locked {
+      overflow: hidden !important;
+      overscroll-behavior: none !important;
+      touch-action: none;
+    }
+    body.rj-scroll-locked {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      width: 100%;
     }
     .crop-box {
       position: absolute;
@@ -199,7 +242,7 @@
 
   <!-- ✂️ 사진 자르기(크롭) 모달 — 캡처/책 페이지 사진에서 필요한 부분만 잘라내기 -->
   <div id="cropModal" class="fixed inset-0 z-[60] hidden bg-slate-950" role="dialog" aria-modal="true" aria-label="사진 자르기">
-    <div class="flex flex-col w-full h-[100dvh] max-w-3xl mx-auto">
+    <div id="cropInner" class="flex flex-col w-full h-[100dvh] max-w-3xl mx-auto">
       <!-- 상단 바: 제목 · 진행 표시 · 건너뛰기 · 닫기 -->
       <div class="shrink-0 flex items-center gap-2 px-3 py-2.5 border-b border-white/10">
         <span class="text-white text-sm font-bold">✂️ 사진 자르기</span>
@@ -212,7 +255,7 @@
       <!-- 이미지 + 크롭 박스 스테이지 -->
       <div class="flex-1 min-h-0 px-2 py-2">
         <div id="cropStage" class="crop-stage relative w-full h-full overflow-hidden rounded-xl bg-black/55">
-          <canvas id="cropCanvas" class="absolute inset-0 w-full h-full"></canvas>
+          <canvas id="cropCanvas" class="absolute inset-0 w-full h-full" draggable="false"></canvas>
           <div id="cropBox" class="crop-box" role="group" tabindex="0" aria-label="자르기 영역" style="display: none;">
             <div class="crop-grid crop-grid-v" style="left: 33.333%"></div>
             <div class="crop-grid crop-grid-v" style="left: 66.666%"></div>
@@ -803,6 +846,7 @@
 
       // ✂️ 사진 자르기(크롭)
       cropModal: document.getElementById('cropModal'),
+      cropInner: document.getElementById('cropInner'),
       cropCanvas: document.getElementById('cropCanvas'),
       cropStage: document.getElementById('cropStage'),
       cropBox: document.getElementById('cropBox'),
@@ -1397,6 +1441,44 @@
       resolve: null
     };
 
+    // ---- iOS Safari 대응: 문서 스크롤 잠금 (위치 보존) ----
+    const cropScrollLock = { active: false, y: 0 };
+    function lockCropScroll() {
+      if (cropScrollLock.active) return;
+      cropScrollLock.y = window.scrollY || window.pageYOffset || 0;
+      cropScrollLock.active = true;
+      document.documentElement.classList.add('rj-scroll-locked');
+      document.body.classList.add('rj-scroll-locked');
+      document.body.style.top = `-${cropScrollLock.y}px`;
+    }
+    function unlockCropScroll() {
+      if (!cropScrollLock.active) return;
+      const y = cropScrollLock.y;
+      cropScrollLock.active = false;
+      document.body.classList.remove('rj-scroll-locked', 'overflow-hidden');
+      document.documentElement.classList.remove('rj-scroll-locked');
+      document.body.style.top = '';
+      window.scrollTo(0, y);
+      // iOS Safari는 고정 해제 직후 레이아웃이 늦게 잡혀 scrollTo가 무시될 수 있어 한 번 더 맞춘다
+      requestAnimationFrame(() => {
+        if (Math.abs((window.scrollY || 0) - y) > 1) window.scrollTo(0, y);
+      });
+    }
+
+    // iOS에서는 주소창·툴바가 접히고 펴질 때 보이는 높이가 바뀌어 모달과 캔버스가 같이 움직인다.
+    // 모달을 열 때 보이는 높이(visualViewport)를 px로 고정해서 드래그 중 레이아웃이 변하지 않게 한다.
+    function applyCropViewportHeight() {
+      if (!cropUiReady()) return;
+      const vv = window.visualViewport;
+      const h = Math.max(240, Math.round(vv && vv.height ? vv.height : window.innerHeight));
+      els.cropModal.style.height = `${h}px`;
+      if (els.cropInner) els.cropInner.style.height = `${h}px`;
+    }
+    function resetCropViewportHeight() {
+      if (els.cropModal) els.cropModal.style.height = '';
+      if (els.cropInner) els.cropInner.style.height = '';
+    }
+
     function clampNum(value, min, max) {
       if (max < min) return min;
       return Math.min(Math.max(value, min), max);
@@ -1545,10 +1627,24 @@
       const dh = Hr * s;
       const dx = (W - dw) / 2;
       const dy = (H - dh) / 2;
+      const prevBounds = cropState.bounds;
+      const prevRect = cropState.rect;
       cropState.scale = s;
       cropState.dx = dx;
       cropState.dy = dy;
       cropState.bounds = { x: dx, y: dy, w: dw, h: dh };
+
+      // 스테이지 크기가 바뀌면(주소창 접힘·회전 등) 크롭 박스를 같은 비율 위치로 다시 매핑해
+      // 사진이 따로 움직이는 것처럼 보이지 않게 한다.
+      if (prevRect && prevBounds && prevBounds.w > 0 && prevBounds.h > 0 &&
+          (prevBounds.w !== dw || prevBounds.h !== dh || prevBounds.x !== dx || prevBounds.y !== dy)) {
+        const relX = (prevRect.x - prevBounds.x) / prevBounds.w;
+        const relY = (prevRect.y - prevBounds.y) / prevBounds.h;
+        const relW = prevRect.w / prevBounds.w;
+        const relH = prevRect.h / prevBounds.h;
+        cropState.rect = null;
+        setCropRect({ x: dx + relX * dw, y: dy + relY * dh, w: relW * dw, h: relH * dh });
+      }
 
       ctx.save();
       ctx.translate(dx + dw / 2, dy + dh / 2);
@@ -1714,7 +1810,7 @@
     function onCropPointerMove(e) {
       const drag = cropState.drag;
       if (!drag) return;
-      e.preventDefault();
+      if (e.cancelable) e.preventDefault();
       const b = cropState.bounds;
       if (!b) return;
       const pt = cropPointerPos(e);
@@ -1775,7 +1871,8 @@
       cropState.bounds = null;
       if (els.cropModal) els.cropModal.classList.add('hidden');
       if (els.cropBox) els.cropBox.style.display = 'none';
-      document.body.classList.remove('overflow-hidden');
+      resetCropViewportHeight();
+      unlockCropScroll();
       if (els.cropCanvas) {
         els.cropCanvas.width = 1;
         els.cropCanvas.height = 1;
@@ -1803,8 +1900,9 @@
           cropState.resolve = resolve;
           cropState.open = true;
 
+          lockCropScroll();
+          applyCropViewportHeight();
           els.cropModal.classList.remove('hidden');
-          document.body.classList.add('overflow-hidden');
           els.cropProgressText.textContent = opts.progressText || '';
           els.cropProgressText.classList.toggle('hidden', !opts.progressText);
           if (els.cropFileNameText) {
@@ -1924,6 +2022,9 @@
     function bindCropEvents() {
       if (!cropUiReady()) return;
 
+      // 크롭 모달 내부 이미지의 드래그 고스트·선택 방지 (현재는 canvas 기반이라 방어용)
+      els.cropModal.querySelectorAll('img').forEach((img) => { img.draggable = false; });
+
       els.cropCloseBtn.addEventListener('click', () => finishCrop(null));
       els.cropCancelBtn.addEventListener('click', () => finishCrop(null));
       els.cropSkipBtn.addEventListener('click', () => finishCrop({ action: 'skip' }));
@@ -1957,6 +2058,41 @@
       els.cropStage.addEventListener('contextmenu', (e) => {
         if (cropState.open) e.preventDefault();
       });
+
+      // ---- iOS Safari 터치 가드 ----
+      // 스테이지(사진 + 크롭 박스 + 핸들) 안에서 시작한 터치는 페이지 스크롤·바운스·텍스트 선택으로
+      // 넘어가지 않게 막는다. 스테이지 밖(하단 버튼 등)은 건드리지 않아 버튼 탭은 그대로 동작한다.
+      const blockStageTouch = (e) => {
+        if (!cropState.open) return;
+        if (e.cancelable) e.preventDefault();
+      };
+      els.cropStage.addEventListener('touchstart', blockStageTouch, { passive: false });
+      els.cropStage.addEventListener('touchmove', blockStageTouch, { passive: false });
+
+      // 모달 나머지 영역: 비율 칩 가로 스크롤만 허용하고 세로 스크롤/바운스는 막는다.
+      // touchmove만 막으므로 버튼의 click(=tap)은 그대로 발생한다.
+      els.cropModal.addEventListener('touchmove', (e) => {
+        if (!cropState.open) return;
+        const target = e.target;
+        if (target && target.closest && target.closest('#cropAspectRow')) return;
+        if (e.cancelable) e.preventDefault();
+      }, { passive: false });
+
+      // 두 손가라 핀치 줌 차단 (iOS는 user-scalable=no를 무시한다)
+      ['gesturestart', 'gesturechange', 'gestureend'].forEach((type) => {
+        els.cropModal.addEventListener(type, (e) => {
+          if (cropState.open && e.cancelable) e.preventDefault();
+        }, { passive: false });
+      });
+
+      // iOS 주소창·툴바 변화로 보이는 높이가 바뀔 때만 다시 맞춤
+      if (window.visualViewport) {
+        window.visualViewport.addEventListener('resize', () => {
+          if (!cropState.open) return;
+          applyCropViewportHeight();
+          drawCropCanvas();
+        });
+      }
 
       window.addEventListener('resize', () => {
         if (cropState.open) drawCropCanvas();
