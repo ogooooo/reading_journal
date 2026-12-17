@@ -4064,7 +4064,9 @@
     function buildBookMemosHtml(book) {
       const memos = findRecordsForBook(book);
       const candidates = findMergeCandidatesForTitle(book.title);
-      const mergeBtnClass = candidates.length > 0
+      // 배지에는 제목이 비슷한 후보만 센다(관계 없는 제목까지 세면 모든 책에 숫자가 붙어 헷갈림)
+      const strongCandidateCount = candidates.filter((item) => item.similarity >= 20).length;
+      const mergeBtnClass = strongCandidateCount > 0
         ? 'shrink-0 px-2.5 py-1.5 rounded-xl bg-indigo-50 text-indigo-700 border border-indigo-200 text-[11px] font-bold hover:bg-indigo-100 active:scale-95 transition'
         : 'shrink-0 px-2.5 py-1.5 rounded-xl bg-slate-100 text-slate-500 border border-slate-200 text-[11px] font-semibold active:scale-95 transition';
 
@@ -4097,7 +4099,7 @@
         <section class="mt-4 rounded-2xl border border-slate-200/90 bg-slate-50/80 p-3 space-y-2">
           <div class="flex items-center justify-between gap-2">
             <p class="text-xs font-bold text-slate-800">📝 이 책의 메모 <span class="text-amber-600 font-extrabold">${memos.length}건</span></p>
-            <button id="detailMergeBtn" type="button" class="${mergeBtnClass}">🔗 다른 제목 합치기${candidates.length > 0 ? `<span class="ml-1 text-[10px] font-extrabold">${candidates.length}개</span>` : ''}</button>
+            <button id="detailMergeBtn" type="button" class="${mergeBtnClass}">🔗 다른 제목 합치기${strongCandidateCount > 0 ? `<span class="ml-1 text-[10px] font-extrabold">${strongCandidateCount}개</span>` : ''}</button>
           </div>
           <div class="space-y-2">${body}</div>
         </section>
@@ -4344,7 +4346,9 @@
 
       const strongCandidates = candidates.filter((item) => item.similarity >= 20);
       const otherCandidates = candidates.filter((item) => item.similarity < 20);
-      const visibleCandidates = mergeShowAllCandidates ? candidates : strongCandidates;
+      // 비슷한 후보가 하나도 없으면(오타가 심한 경우) 낮은 유사도 목록을 바로 보여 준다
+      const visibleCandidates = mergeShowAllCandidates || strongCandidates.length === 0 ? candidates : strongCandidates;
+      const hiddenCandidates = visibleCandidates.length === candidates.length ? [] : otherCandidates;
 
       const candidateRow = (item) => `
         <label class="flex items-start gap-2 p-2.5 rounded-xl bg-white border border-slate-200 hover:border-indigo-300 transition cursor-pointer">
@@ -4358,7 +4362,7 @@
       const listHtml = candidates.length === 0
         ? `<p class="text-[11px] text-slate-500 leading-relaxed px-0.5 py-1">제목이 다르게 저장된 다른 기록이 없습니다. 기록을 새로 남길 때 제목을 다르게 적었다면 그 뒤 다시 열어 주세요.</p>`
         : `${visibleCandidates.map(candidateRow).join('')}
-           ${otherCandidates.length > 0 ? `<button type="button" id="mergeToggleAllBtn" class="w-full py-2 rounded-xl bg-slate-100 text-slate-600 text-[11px] font-bold hover:bg-slate-200 transition">${mergeShowAllCandidates ? '관련 적은 제목 접기' : `유사도 낮은 제목 ${otherCandidates.length}개 더 보기`}</button>` : ''}`;
+           ${hiddenCandidates.length > 0 ? `<button type="button" id="mergeToggleAllBtn" class="w-full py-2 rounded-xl bg-slate-100 text-slate-600 text-[11px] font-bold hover:bg-slate-200 transition">${mergeShowAllCandidates ? '관련 적은 제목 접기' : `유사도 낮은 제목 ${hiddenCandidates.length}개 더 보기`}</button>` : ''}`;
 
       els.titleMergeContent.innerHTML = `
         <div class="sm:hidden w-10 h-1 rounded-full bg-slate-200 mx-auto mt-2.5"></div>
@@ -4375,7 +4379,7 @@
 
           <div class="space-y-1.5">
             <div class="flex items-center justify-between">
-              <p class="text-[11px] font-bold text-slate-600">합칠 기록 제목${candidates.length > 0 ? ` (${candidates.length}개)` : ''}</p>
+              <p class="text-[11px] font-bold text-slate-600">합칠 기록 제목${visibleCandidates.length > 0 ? ` (${visibleCandidates.length}개)` : ''}</p>
               <span class="text-[10px] text-slate-400">유사도 높은 순</span>
             </div>
             <div id="titleMergeList" class="space-y-1.5 max-h-[46vh] overflow-y-auto pr-0.5">${listHtml}</div>
