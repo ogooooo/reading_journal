@@ -1291,26 +1291,104 @@
       return Array.from(bookMap.values());
     }
 
+    // 기록 그룹들에서 가장 많이 쓰인 카테고리 (자동완성 한 줄에 카테고리 배지로 보여줄 값)
+    function pickDominantCategory(groups) {
+      const counts = new Map();
+      const order = [];
+      for (const group of groups) {
+        const cat = String(group.category || '').trim();
+        if (!cat || cat === '기타') continue;
+        if (!counts.has(cat)) {
+          counts.set(cat, 0);
+          order.push(cat);
+        }
+        counts.set(cat, counts.get(cat) + group.items.length);
+      }
+      let best = '';
+      let bestCount = 0;
+      for (const cat of order) {
+        const n = counts.get(cat);
+        if (n > bestCount) {
+          best = cat;
+          bestCount = n;
+        }
+      }
+      return best;
+    }
+
+    // 자동완성 목록에서 서재 책과 기록 제목을 같은 책으로 묶을 때 쓰는 기준
+    //  · 서재 상세 모달의 '이 책의 메모'·목록의 `📝 기록 N건`과 같은 titleMatchLevel 기준(> 0)을 쓴다
+    //    — 부제·괄호·띄어쓰기·문장부호·영문 부기만 다르거나 한쪽이 다른 쪽을 포함하는 제목까지 한 책으로 본다
+    //    (예: `긍정의 훈육: 4~7세 편` ↔ `긍정의 훈육` → 자동완성에 서재 제목 한 줄, `기록 N건`)
+    function isSameBookTitleForPicker(a, b) {
+      return titleMatchLevel(a, b) > 0;
+    }
+
     // 글 기록에 아직 없는 '서재 책'까지 합쳐 제목 자동완성 목록 구성
     function collectSelectableBooks() {
-      const list = collectUniqueBooks(records);
-      const knownKeys = new Set(list.map((b) => b.key));
+      const groups = collectUniqueBooks(records);
+      const remaining = groups.slice();
+      const list = [];
+
+      // 1) 서재 책마다 제목이 같은 책으로 보이는 기록 그룹을 이 책 한 줄로 흡수한다
       for (const book of books) {
-        const key = normalizeBookKey(book.title);
-        if (!key || knownKeys.has(key)) continue;
-        knownKeys.add(key);
+        const title = String(book.title || '').trim();
+        const key = normalizeBookKey(title);
+        if (!key) continue;
+
+        const absorbed = [];
+        for (let i = remaining.length - 1; i >= 0; i -= 1) {
+          if (isSameBookTitleForPicker(remaining[i].displayTitle, title)) {
+            absorbed.push(remaining[i]);
+            remaining.splice(i, 1);
+          }
+        }
+
         list.push({
           key,
-          displayTitle: String(book.title || '').trim(),
-          category: '',
-          author: book.author || '',
-          latestDate: book.endDate || '',
-          latestTimestamp: book.updatedAt || book.createdAt || 0,
-          items: [],
+          displayTitle: title,
+          category: pickDominantCategory(absorbed),
+          author: book.author || absorbed.map((g) => g.author).find(Boolean) || '',
+          altTitles: absorbed
+            .map((g) => g.displayTitle)
+            .filter((alt) => normalizeBookKey(alt) !== key),
+          latestDate: book.endDate || (absorbed[0] ? absorbed[0].latestDate : ''),
+          latestTimestamp: Math.max(
+            book.updatedAt || book.createdAt || 0,
+            ...absorbed.map((g) => g.latestTimestamp || 0)
+          ),
+          items: absorbed.reduce((all, g) => all.concat(g.items), []),
+          // 목록의 `📝 기록 N건`·상세 모달 메모 수와 같은 기준으로 센다
+          recordCount: countRecordsForBook(title),
           fromLibrary: true,
           status: book.status || ''
         });
       }
+
+      // 2) 서재에 없는 기록 제목끼리도 부제·괄호·띄어쓰기만 다른 같은 책은 한 줄로 묶는다
+      const recordOnly = [];
+      for (const group of remaining) {
+        const host = recordOnly.find((entry) => isSameBookTitleForPicker(entry.displayTitle, group.displayTitle));
+        if (!host) {
+          recordOnly.push({
+            ...group,
+            altTitles: [],
+            recordCount: group.items.length,
+            fromLibrary: false
+          });
+          continue;
+        }
+        if (normalizeBookKey(host.displayTitle) !== normalizeBookKey(group.displayTitle)) {
+          host.altTitles.push(group.displayTitle);
+        }
+        host.items = host.items.concat(group.items);
+        if (!host.author && group.author) host.author = group.author;
+        if ((group.latestDate || '') > (host.latestDate || '')) host.latestDate = group.latestDate;
+        host.latestTimestamp = Math.max(host.latestTimestamp || 0, group.latestTimestamp || 0);
+        host.recordCount = host.items.length;
+      }
+      list.push(...recordOnly);
+
       list.sort((a, b) => (b.latestTimestamp || 0) - (a.latestTimestamp || 0));
       return list;
     }
@@ -1326,7 +1404,8 @@
       }
 
       const matched = query
-        ? uniqueBooks.filter((b) => b.displayTitle.toLowerCase().includes(query))
+        ? uniqueBooks.filter((b) => [b.displayTitle, ...(b.altTitles || [])]
+            .some((title) => String(title || '').toLowerCase().includes(query)))
         : uniqueBooks.slice(0, 10);
 
       if (matched.length === 0) {
@@ -1348,19 +1427,25 @@
 
         const leftInfo = document.createElement('div');
         leftInfo.className = 'min-w-0 flex-1';
+        const chips = [];
+        if (book.fromLibrary) {
+          chips.push('<span class="shrink-0 px-2 py-0.5 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-200 text-[11px] font-bold">📚 서재</span>');
+        }
+        if (book.category) {
+          chips.push(`<span class="shrink-0 px-2 py-0.5 rounded-lg bg-amber-100 text-amber-900 text-[11px] font-bold">${escapeHtml(book.category)}</span>`);
+        }
         leftInfo.innerHTML = `
           <div class="text-sm font-bold text-slate-900 truncate">${highlightText(book.displayTitle, els.bookTitleInput.value)}</div>
-          <div class="flex items-center gap-1.5 mt-1">
-            ${book.category
-              ? `<span class="px-2 py-0.5 rounded-lg bg-amber-100 text-amber-900 text-[11px] font-bold">${escapeHtml(book.category)}</span>`
-              : `<span class="px-2 py-0.5 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-200 text-[11px] font-bold">📚 서재</span>`}
+          <div class="flex items-center gap-1.5 mt-1 min-w-0">
+            ${chips.join('')}
             ${book.author ? `<span class="text-[11px] text-slate-500 truncate">${escapeHtml(book.author)}</span>` : ''}
           </div>
         `;
 
         const rightBadge = document.createElement('span');
         rightBadge.className = 'shrink-0 px-2.5 py-1 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold';
-        rightBadge.textContent = book.items.length > 0 ? `기록 ${book.items.length}건` : '기록 0건';
+        const recordCount = Number.isFinite(book.recordCount) ? book.recordCount : book.items.length;
+        rightBadge.textContent = recordCount > 0 ? `기록 ${recordCount}건` : '기록 0건';
 
         itemBtn.append(leftInfo, rightBadge);
         itemBtn.addEventListener('click', () => {
@@ -1376,7 +1461,9 @@
             renderCategoryChips();
           }
           els.bookAutocompleteDropdown.classList.add('hidden');
-          showToast(`'${book.displayTitle}' (${book.category}) 선택됨`);
+          showToast(book.category
+            ? `'${book.displayTitle}' (${book.category}) 선택됨`
+            : `'${book.displayTitle}' 선택됨`);
         });
 
         els.bookAutocompleteDropdown.appendChild(itemBtn);
