@@ -297,6 +297,13 @@
     </div>
   </div>
 
+  <!-- 🔗 비슷한 책 제목 합치기 모달 -->
+  <div id="titleMergeModal" class="fixed inset-0 z-[55] hidden bg-slate-900/50 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4">
+    <div class="w-full sm:max-w-md max-h-[92vh] overflow-y-auto bg-white rounded-t-3xl sm:rounded-3xl shadow-2xl" role="dialog" aria-modal="true" aria-label="비슷한 책 제목 합치기">
+      <div id="titleMergeContent"></div>
+    </div>
+  </div>
+
   <main class="max-w-3xl mx-auto px-4 pt-5">
     <!-- ===================== 📝 글·발췌 기록 탭 ===================== -->
     <div id="recordsView" class="space-y-6">
@@ -468,11 +475,16 @@
 
     <!-- 검색, 보기 방식 전환('전체 최신순 보기' / '같은 책끼리 묶어보기') 및 카테고리 필터 영역 -->
     <section class="bg-white rounded-3xl border border-slate-200/90 shadow-sm p-4 sm:p-5 space-y-3.5">
-      <div class="flex items-center justify-between">
+      <div class="flex items-center justify-between gap-2">
         <h2 class="text-base font-bold text-slate-800">저장된 독서 기록 <span id="recordCountLabel" class="text-amber-600 font-extrabold ml-1">0건</span></h2>
-        <button id="clearFilterBtn" type="button" class="hidden text-xs font-semibold text-slate-500 hover:text-slate-800 underline">
-          검색/필터 초기화
-        </button>
+        <div class="shrink-0 flex items-center gap-2">
+          <button id="openTitleMergeBtn" type="button" class="px-2.5 py-1.5 rounded-xl bg-indigo-50 text-indigo-700 border border-indigo-200 text-[11px] font-bold hover:bg-indigo-100 active:scale-95 transition">
+            🔗 제목 합치기
+          </button>
+          <button id="clearFilterBtn" type="button" class="hidden text-xs font-semibold text-slate-500 hover:text-slate-800 underline">
+            검색/필터 초기화
+          </button>
+        </div>
       </div>
 
       <!-- 보기 방식 전환 탭 -->
@@ -863,6 +875,9 @@
       cropHintText: document.getElementById('cropHintText'),
       bookDetailModal: document.getElementById('bookDetailModal'),
       bookDetailContent: document.getElementById('bookDetailContent'),
+      titleMergeModal: document.getElementById('titleMergeModal'),
+      titleMergeContent: document.getElementById('titleMergeContent'),
+      openTitleMergeBtn: document.getElementById('openTitleMergeBtn'),
 
       // 탭
       recordsView: document.getElementById('recordsView'),
@@ -939,6 +954,97 @@
     // 책 제목 정규화 (앞뒤 공백 제거 + 연속 공백 정리 + 소문자 변환)
     function normalizeBookKey(title) {
       return String(title || '').trim().replace(/\s+/g, ' ').toLowerCase();
+    }
+
+    // 느슨한 제목 키: 괄호·부제(: …)를 떼고 띄어쓰기·문장부호를 지운 비교용 문자열
+    //  예) "그릿 Grit" → "그릿grit", "모순 (양귀자 소설)" → "모순"
+    function looseTitleKey(title) {
+      const base = String(title || '')
+        .replace(/\([^)]*\)|\[[^\]]*\]|\{[^}]*\}/g, ' ')
+        .split(/[:：]/)[0];
+      return base.toLowerCase().replace(/[^0-9a-z\uac00-\ud7a3]/g, '');
+    }
+
+    // 한글·숫자만 남긴 키 ("그릿 Grit" ↔ "그릿" 처럼 영문 부기가 붙은 경우)
+    function bareTitleKey(title) {
+      const base = String(title || '')
+        .replace(/\([^)]*\)|\[[^\]]*\]|\{[^}]*\}/g, ' ')
+        .split(/[:：]/)[0];
+      return base.replace(/[^0-9\uac00-\ud7a3]/g, '');
+    }
+
+    // 두 제목이 같은 책으로 볼 만한지 단계로 돌려줌: 4 같은 제목 · 3 띄어쓰기/문장부호만 다름
+    //  2 괄호·부제·영문 부기만 다름 · 1 한쪽이 다른 쪽을 포함 · 0 남남
+    function titleMatchLevel(a, b) {
+      const ea = normalizeBookKey(a);
+      const eb = normalizeBookKey(b);
+      if (!ea || !eb) return 0;
+      if (ea === eb) return 4;
+      const la = looseTitleKey(a);
+      const lb = looseTitleKey(b);
+      if (la && la === lb) return 3;
+      const ba = bareTitleKey(a);
+      const bb = bareTitleKey(b);
+      if (ba && bb && ba === bb) return 2;
+      const short = la.length <= lb.length ? la : lb;
+      const long = la.length <= lb.length ? lb : la;
+      if (short.length >= 2 && long.includes(short) && short.length / long.length >= 0.5) return 1;
+      return 0;
+    }
+
+    // 제목 유사도(%) — 합치기 후보 정렬용 (2글자 묶음 Dice 계수 + 포함 관계 가산)
+    function titleSimilarityPercent(a, b) {
+      const la = looseTitleKey(a);
+      const lb = looseTitleKey(b);
+      if (!la || !lb) return 0;
+      if (la === lb) return 100;
+      const bigrams = (s) => {
+        const map = new Map();
+        for (let i = 0; i < s.length - 1; i += 1) {
+          const gram = s.slice(i, i + 2);
+          map.set(gram, (map.get(gram) || 0) + 1);
+        }
+        return map;
+      };
+      const A = bigrams(la);
+      const B = bigrams(lb);
+      let inter = 0;
+      let totalA = 0;
+      let totalB = 0;
+      A.forEach((count, gram) => {
+        totalA += count;
+        if (B.has(gram)) inter += Math.min(count, B.get(gram));
+      });
+      B.forEach((count) => { totalB += count; });
+      const dice = totalA + totalB ? (2 * inter) / (totalA + totalB) : 0;
+      const short = la.length <= lb.length ? la : lb;
+      const long = la.length <= lb.length ? lb : la;
+      const bonus = short.length >= 2 && long.includes(short) ? 0.15 : 0;
+      return Math.max(0, Math.min(100, Math.round((dice + bonus) * 100)));
+    }
+
+    // 이 책과 이어지는 글·발췌 기록 (제목이 살짝 달라도 함께 모아 보여줌)
+    function findRecordsForBook(book) {
+      const title = book ? book.title : '';
+      if (!normalizeBookKey(title)) return [];
+      return records
+        .filter((rec) => titleMatchLevel(rec.bookTitle, title) > 0)
+        .sort((a, b) => String(b.readDate || '').localeCompare(String(a.readDate || ''))
+                || (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0));
+    }
+
+    // 합치기 후보: 이 책 제목과 아직 이어지지 않은 다른 기록 제목들 (유사도 높은 순)
+    function findMergeCandidatesForTitle(targetTitle) {
+      const key = normalizeBookKey(targetTitle);
+      if (!key) return [];
+      return collectUniqueBooks(records)
+        .filter((group) => titleMatchLevel(group.displayTitle, targetTitle) === 0)
+        .map((group) => ({
+          ...group,
+          similarity: titleSimilarityPercent(group.displayTitle, targetTitle),
+          inLibrary: books.some((book) => normalizeBookKey(book.title) === normalizeBookKey(group.displayTitle))
+        }))
+        .sort((a, b) => b.similarity - a.similarity || b.items.length - a.items.length);
     }
 
     // 안내 토스트 메시지 표시
@@ -2758,6 +2864,16 @@
             });
             bodyWrap.appendChild(quickAddBtn);
 
+            // 이 책 제목으로 다른 제목의 기록을 모으는 합치기 버튼
+            const mergeGroupBtn = document.createElement('button');
+            mergeGroupBtn.type = 'button';
+            mergeGroupBtn.className = 'w-full py-2.5 px-3 rounded-2xl bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 text-xs font-bold transition flex items-center justify-center gap-1.5';
+            mergeGroupBtn.textContent = '🔗 이 책 제목으로 다른 제목 기록 합치기';
+            mergeGroupBtn.addEventListener('click', () => {
+              openTitleMergeModal({ targetTitle: group.displayTitle });
+            });
+            bodyWrap.appendChild(mergeGroupBtn);
+
             group.items.forEach((rec) => {
               bodyWrap.appendChild(createRecordCardElement(rec, true));
             });
@@ -3168,7 +3284,10 @@
     function openBookForm(book = null) {
       els.bookFormSection.classList.remove('hidden');
       els.editingBookId.value = book ? book.id : '';
-      els.bookTitleFormInput.value = book ? book.title || '' : els.kakaoSearchInput.value.trim();
+      els.bookTitleFormInput.value = book ? book.title || '' : '';
+      // 새 책을 담을 때는 이전에 검색했던 도서명·검색 결과가 남지 않게 비운다
+      els.kakaoSearchInput.value = '';
+      kakaoSearchResults = [];
       els.bookAuthorFormInput.value = book ? book.author || '' : '';
       els.bookPublisherFormInput.value = book ? book.publisher || '' : '';
       els.bookIsbnFormInput.value = book ? book.isbn || '' : '';
@@ -3192,6 +3311,8 @@
     function closeBookForm() {
       els.bookFormSection.classList.add('hidden');
       els.editingBookId.value = '';
+      els.kakaoSearchInput.value = '';
+      kakaoSearchResults = [];
       els.kakaoSearchResults.innerHTML = '';
       els.kakaoSearchResults.classList.add('hidden');
       bookFormRating = 0;
@@ -3453,7 +3574,8 @@
     function countRecordsForBook(title) {
       const key = normalizeBookKey(title);
       if (!key) return 0;
-      return records.filter((rec) => normalizeBookKey(rec.bookTitle) === key).length;
+      // 띄어쓰기·문장부호·부제만 다른 제목도 같은 책의 기록으로 센다 (상세 모달 메모 목록과 기준 일치)
+      return records.filter((rec) => titleMatchLevel(rec.bookTitle, title) > 0).length;
     }
 
     function updateTabCountBadges() {
@@ -3938,6 +4060,50 @@
     }
 
     // ---- 책 상세 보기 모달 ----
+    // 책 상세 모달 안의 '이 책의 메모'(글·발췌 기록) 섹션
+    function buildBookMemosHtml(book) {
+      const memos = findRecordsForBook(book);
+      const candidates = findMergeCandidatesForTitle(book.title);
+      const mergeBtnClass = candidates.length > 0
+        ? 'shrink-0 px-2.5 py-1.5 rounded-xl bg-indigo-50 text-indigo-700 border border-indigo-200 text-[11px] font-bold hover:bg-indigo-100 active:scale-95 transition'
+        : 'shrink-0 px-2.5 py-1.5 rounded-xl bg-slate-100 text-slate-500 border border-slate-200 text-[11px] font-semibold active:scale-95 transition';
+
+      const memoCards = memos.map((rec) => {
+        const content = String(rec.content || '');
+        const isLong = content.length > 120 || content.split('\n').length > 4;
+        const photoCount = Array.isArray(rec.photos) ? rec.photos.length : 0;
+        const titleDiffers = titleMatchLevel(rec.bookTitle, book.title) < 4;
+        return `
+          <article class="rounded-xl bg-white border border-slate-200/80 p-2.5 space-y-1.5">
+            <div class="flex flex-wrap items-center gap-x-1.5 gap-y-1">
+              <span class="px-1.5 py-0.5 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-100 text-[10px] font-bold">${escapeHtml(rec.category || '기타')}</span>
+              <span class="text-[10px] font-semibold text-slate-600">${escapeHtml(rec.readDate || '')}</span>
+              ${rec.pageNumber ? `<span class="text-[10px] text-slate-400">p.${escapeHtml(rec.pageNumber)}</span>` : ''}
+              ${photoCount > 0 ? `<span class="text-[10px] text-amber-600 font-semibold">📷 ${photoCount}</span>` : ''}
+              ${titleDiffers ? `<span class="text-[10px] text-slate-400 truncate max-w-[9rem]" title="기록에 적힌 제목">· ${escapeHtml(rec.bookTitle)}</span>` : ''}
+            </div>
+            <p class="text-xs text-slate-800 leading-relaxed whitespace-pre-wrap break-words${isLong ? ' clamp-4' : ''}" data-memo-content="${escapeHtml(rec.id)}">${escapeHtml(content)}</p>
+            ${isLong ? `<button type="button" data-memo-toggle="${escapeHtml(rec.id)}" aria-expanded="false" class="text-[11px] font-bold text-amber-700 hover:text-amber-800">더 보기</button>` : ''}
+            <p class="text-[10px] text-slate-400 truncate">${escapeHtml(rec.noteType || '')}</p>
+          </article>
+        `;
+      }).join('');
+
+      const body = memos.length > 0
+        ? memoCards
+        : `<p class="text-[11px] text-slate-500 leading-relaxed px-0.5">아직 이 책으로 남긴 글·발췌 기록이 없습니다. 기록이 다른 제목으로 저장되어 있다면 아래 <b>다른 제목 합치기</b>로 한 권으로 모아 보세요.</p>`;
+
+      return `
+        <section class="mt-4 rounded-2xl border border-slate-200/90 bg-slate-50/80 p-3 space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <p class="text-xs font-bold text-slate-800">📝 이 책의 메모 <span class="text-amber-600 font-extrabold">${memos.length}건</span></p>
+            <button id="detailMergeBtn" type="button" class="${mergeBtnClass}">🔗 다른 제목 합치기${candidates.length > 0 ? `<span class="ml-1 text-[10px] font-extrabold">${candidates.length}개</span>` : ''}</button>
+          </div>
+          <div class="space-y-2">${body}</div>
+        </section>
+      `;
+    }
+
     function buildBookDetailHtml(book, isDeleteConfirming) {
       const rating = clampRating(book.rating);
       const recCount = countRecordsForBook(book.title);
@@ -4001,6 +4167,7 @@
           ${rowsHtml}
           ${oneLinerHtml}
           ${expectationHtml}
+          ${buildBookMemosHtml(book)}
 
           <div class="mt-4 space-y-2">
             <button id="detailRecordsBtn" type="button" class="${recordsBtnClass}"${recCount > 0 ? '' : ' disabled'}>📝 기록 ${recCount}건${recCount > 0 ? ' 보기' : ''}</button>
@@ -4035,6 +4202,25 @@
           openBookForm(book);
         });
       }
+
+      const mergeBtn = document.getElementById('detailMergeBtn');
+      if (mergeBtn) {
+        mergeBtn.addEventListener('click', () => {
+          openTitleMergeModal({ targetTitle: book.title, bookId: book.id });
+        });
+      }
+
+      els.bookDetailContent.querySelectorAll('[data-memo-toggle]').forEach((toggleBtn) => {
+        toggleBtn.addEventListener('click', () => {
+          const recId = toggleBtn.dataset.memoToggle;
+          const contentEl = els.bookDetailContent.querySelector(`[data-memo-content="${recId}"]`);
+          if (!contentEl) return;
+          const expanded = toggleBtn.getAttribute('aria-expanded') === 'true';
+          contentEl.classList.toggle('clamp-4', expanded);
+          toggleBtn.setAttribute('aria-expanded', expanded ? 'false' : 'true');
+          toggleBtn.textContent = expanded ? '더 보기' : '접기';
+        });
+      });
 
       const delBtn = document.getElementById('detailDeleteBtn');
       if (delBtn) {
@@ -4080,6 +4266,229 @@
       pendingDetailDeleteId = null;
       clearTimeout(pendingDetailDeleteTimer);
       document.body.style.overflow = '';
+    }
+
+    // ---- 🔗 제목 합치기 (띄어쓰기·부제·오타로 갈라진 기록을 한 권으로 모으기) ----
+    let mergeTargetTitle = '';
+    let mergeTargetBookId = '';
+    let mergeSelectedKeys = new Set();
+    let mergeTargetChoices = []; // 기록 탭에서 열 때 고를 수 있는 기준 제목 목록
+    let mergeShowAllCandidates = false;
+
+    function openTitleMergeModal(options = {}) {
+      const targetTitle = String(options.targetTitle || '').trim();
+      mergeSelectedKeys = new Set();
+      mergeShowAllCandidates = false;
+      mergeTargetBookId = options.bookId || '';
+      if (targetTitle) {
+        mergeTargetTitle = targetTitle;
+        mergeTargetChoices = [];
+      } else {
+        mergeTargetChoices = collectUniqueBooks(records)
+          .filter((group) => normalizeBookKey(group.displayTitle))
+          .sort((a, b) => b.items.length - a.items.length || a.displayTitle.localeCompare(b.displayTitle, 'ko'));
+        mergeTargetTitle = mergeTargetChoices.length ? mergeTargetChoices[0].displayTitle : '';
+      }
+      paintTitleMergeModal();
+      els.titleMergeModal.classList.remove('hidden');
+      document.body.style.overflow = 'hidden';
+    }
+
+    function closeTitleMergeModal() {
+      els.titleMergeModal.classList.add('hidden');
+      els.titleMergeContent.innerHTML = '';
+      mergeSelectedKeys = new Set();
+      mergeTargetChoices = [];
+      mergeShowAllCandidates = false;
+      if (els.bookDetailModal.classList.contains('hidden')) {
+        document.body.style.overflow = '';
+      }
+    }
+
+    function paintTitleMergeModal() {
+      const groups = collectUniqueBooks(records);
+      const targetTitle = mergeTargetTitle;
+
+      if (!targetTitle) {
+        els.titleMergeContent.innerHTML = `
+          <div class="sm:hidden w-10 h-1 rounded-full bg-slate-200 mx-auto mt-2.5"></div>
+          <div class="p-5 space-y-3">
+            <h3 class="text-base font-bold text-slate-900">🔗 제목 합치기</h3>
+            <p class="text-[11px] text-slate-500 leading-relaxed">아직 저장된 글·발췌 기록이 없습니다. 기록을 먼저 남겨 주세요.</p>
+            <button id="mergeCancelBtn" type="button" class="w-full py-2.5 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold active:scale-[0.99] transition">닫기</button>
+          </div>
+        `;
+        const emptyCancel = document.getElementById('mergeCancelBtn');
+        if (emptyCancel) emptyCancel.addEventListener('click', closeTitleMergeModal);
+        return;
+      }
+      const targetGroup = groups.find((group) => normalizeBookKey(group.displayTitle) === normalizeBookKey(targetTitle)) || null;
+      const targetMemoCount = targetTitle ? findRecordsForBook({ title: targetTitle }).length : 0;
+      const candidates = targetTitle ? findMergeCandidatesForTitle(targetTitle) : [];
+
+      const selectedCandidates = candidates.filter((item) => mergeSelectedKeys.has(item.key));
+      const selectedRecordCount = selectedCandidates.reduce((sum, item) => sum + item.items.length, 0);
+
+      const targetBlock = mergeTargetChoices.length > 0
+        ? `<label class="block space-y-1">
+             <span class="text-[11px] font-bold text-slate-600">기준이 될 책 제목</span>
+             <select id="mergeTargetSelect" class="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-sm font-semibold text-slate-800 focus:outline-none focus:border-indigo-400">
+               ${mergeTargetChoices.map((group) => `<option value="${escapeHtml(group.displayTitle)}"${normalizeBookKey(group.displayTitle) === normalizeBookKey(targetTitle) ? ' selected' : ''}>${escapeHtml(group.displayTitle)} (${group.items.length}건)</option>`).join('')}
+             </select>
+           </label>`
+        : `<div class="p-3 rounded-2xl bg-indigo-50/80 border border-indigo-100">
+             <p class="text-[10px] font-bold text-indigo-600 mb-0.5">합쳐질 제목</p>
+             <p class="text-sm font-extrabold text-slate-900 break-words">『${escapeHtml(targetTitle || '제목 없음')}』</p>
+             <p class="text-[11px] text-indigo-800/80 mt-0.5">지금 이 제목의 기록 ${targetMemoCount}건${targetGroup ? '' : ' · 서재에 있는 책'}</p>
+           </div>`;
+
+      const strongCandidates = candidates.filter((item) => item.similarity >= 20);
+      const otherCandidates = candidates.filter((item) => item.similarity < 20);
+      const visibleCandidates = mergeShowAllCandidates ? candidates : strongCandidates;
+
+      const candidateRow = (item) => `
+        <label class="flex items-start gap-2 p-2.5 rounded-xl bg-white border border-slate-200 hover:border-indigo-300 transition cursor-pointer">
+          <input type="checkbox" data-merge-key="${escapeHtml(item.key)}"${mergeSelectedKeys.has(item.key) ? ' checked' : ''} class="mt-0.5 w-4 h-4 shrink-0 accent-indigo-600" />
+          <span class="min-w-0 flex-1">
+            <span class="block text-xs font-bold text-slate-900 break-words">${escapeHtml(item.displayTitle)}</span>
+            <span class="block text-[10px] text-slate-500 mt-0.5">기록 ${item.items.length}건 · 유사도 ${item.similarity}%${item.inLibrary ? ' · 📚 서재에도 있음' : ''}</span>
+          </span>
+        </label>`;
+
+      const listHtml = candidates.length === 0
+        ? `<p class="text-[11px] text-slate-500 leading-relaxed px-0.5 py-1">제목이 다르게 저장된 다른 기록이 없습니다. 기록을 새로 남길 때 제목을 다르게 적었다면 그 뒤 다시 열어 주세요.</p>`
+        : `${visibleCandidates.map(candidateRow).join('')}
+           ${otherCandidates.length > 0 ? `<button type="button" id="mergeToggleAllBtn" class="w-full py-2 rounded-xl bg-slate-100 text-slate-600 text-[11px] font-bold hover:bg-slate-200 transition">${mergeShowAllCandidates ? '관련 적은 제목 접기' : `유사도 낮은 제목 ${otherCandidates.length}개 더 보기`}</button>` : ''}`;
+
+      els.titleMergeContent.innerHTML = `
+        <div class="sm:hidden w-10 h-1 rounded-full bg-slate-200 mx-auto mt-2.5"></div>
+        <div class="p-5 space-y-3">
+          <div class="flex items-start justify-between gap-2">
+            <div class="min-w-0">
+              <h3 class="text-base font-bold text-slate-900">🔗 제목 합치기</h3>
+              <p class="text-[11px] text-slate-500 mt-1 leading-relaxed">띄어쓰기·부제·오타 때문에 따로 저장된 기록을 한 책 제목으로 모읍니다. 내용·사진·날짜는 그대로 남습니다.</p>
+            </div>
+            <button id="closeTitleMergeBtn" type="button" aria-label="닫기" class="shrink-0 w-8 h-8 -mt-1 -mr-1 rounded-full bg-slate-100 text-slate-500 text-sm font-bold hover:bg-slate-200 active:scale-95 transition">✕</button>
+          </div>
+
+          ${targetBlock}
+
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between">
+              <p class="text-[11px] font-bold text-slate-600">합칠 기록 제목${candidates.length > 0 ? ` (${candidates.length}개)` : ''}</p>
+              <span class="text-[10px] text-slate-400">유사도 높은 순</span>
+            </div>
+            <div id="titleMergeList" class="space-y-1.5 max-h-[46vh] overflow-y-auto pr-0.5">${listHtml}</div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2 pt-1">
+            <button id="mergeCancelBtn" type="button" class="py-2.5 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold active:scale-[0.99] transition">취소</button>
+            <button id="mergeApplyBtn" type="button" class="py-2.5 rounded-xl text-xs font-bold active:scale-[0.99] transition ${selectedRecordCount > 0 ? 'bg-indigo-600 text-white shadow-sm' : 'bg-slate-100 text-slate-400 cursor-default'}"${selectedRecordCount > 0 ? '' : ' disabled'}>${selectedRecordCount > 0 ? `기록 ${selectedRecordCount}건 합치기` : '합칠 기록 선택'}</button>
+          </div>
+        </div>
+      `;
+
+      const closeBtn = document.getElementById('closeTitleMergeBtn');
+      if (closeBtn) closeBtn.addEventListener('click', closeTitleMergeModal);
+      const cancelBtn = document.getElementById('mergeCancelBtn');
+      if (cancelBtn) cancelBtn.addEventListener('click', closeTitleMergeModal);
+
+      const targetSelect = document.getElementById('mergeTargetSelect');
+      if (targetSelect) {
+        targetSelect.addEventListener('change', () => {
+          mergeTargetTitle = targetSelect.value;
+          mergeTargetBookId = '';
+          mergeSelectedKeys = new Set();
+          paintTitleMergeModal();
+        });
+      }
+
+      const toggleAllBtn = document.getElementById('mergeToggleAllBtn');
+      if (toggleAllBtn) {
+        toggleAllBtn.addEventListener('click', () => {
+          mergeShowAllCandidates = !mergeShowAllCandidates;
+          paintTitleMergeModal();
+        });
+      }
+
+      const list = document.getElementById('titleMergeList');
+      if (list) {
+        list.addEventListener('change', (event) => {
+          const input = event.target.closest('input[data-merge-key]');
+          if (!input) return;
+          if (input.checked) mergeSelectedKeys.add(input.dataset.mergeKey);
+          else mergeSelectedKeys.delete(input.dataset.mergeKey);
+          const count = candidates
+            .filter((item) => mergeSelectedKeys.has(item.key))
+            .reduce((sum, item) => sum + item.items.length, 0);
+          const applyBtn = document.getElementById('mergeApplyBtn');
+          if (applyBtn) {
+            applyBtn.disabled = count === 0;
+            applyBtn.textContent = count > 0 ? `기록 ${count}건 합치기` : '합칠 기록 선택';
+            applyBtn.className = `py-2.5 rounded-xl text-xs font-bold active:scale-[0.99] transition ${count > 0 ? 'bg-indigo-600 text-white shadow-sm' : 'bg-slate-100 text-slate-400 cursor-default'}`;
+          }
+        });
+      }
+
+      const applyBtn = document.getElementById('mergeApplyBtn');
+      if (applyBtn) applyBtn.addEventListener('click', applyTitleMerge);
+    }
+
+    async function applyTitleMerge() {
+      const targetTitle = mergeTargetTitle;
+      if (!targetTitle || mergeSelectedKeys.size === 0) return;
+
+      const targetBook = books.find((book) => book.id === mergeTargetBookId)
+        || books.find((book) => normalizeBookKey(book.title) === normalizeBookKey(targetTitle))
+        || null;
+      const targetAuthor = targetBook ? String(targetBook.author || '').trim() : '';
+
+      const updates = [];
+      records.forEach((rec) => {
+        if (!mergeSelectedKeys.has(normalizeBookKey(rec.bookTitle))) return;
+        const updated = { ...rec, bookTitle: targetTitle };
+        if (targetAuthor && !String(rec.bookAuthor || '').trim()) updated.bookAuthor = targetAuthor;
+        updates.push(updated);
+      });
+      if (updates.length === 0) {
+        showToast('합칠 기록을 찾지 못했습니다.');
+        return;
+      }
+
+      const applyBtn = document.getElementById('mergeApplyBtn');
+      if (applyBtn) {
+        applyBtn.disabled = true;
+        applyBtn.textContent = '합치는 중...';
+      }
+
+      try {
+        for (const rec of updates) {
+          await saveRecordToDB(rec);
+        }
+      } catch (err) {
+        console.error('제목 합치기 오류:', err);
+        showToast('기록을 합치지 못했습니다. 잠시 후 다시 시도해 주세요.');
+        if (applyBtn) {
+          applyBtn.disabled = false;
+          applyBtn.textContent = `기록 ${updates.length}건 합치기`;
+        }
+        return;
+      }
+
+      records = await loadAllRecordsFromDB();
+      mergeSelectedKeys.forEach((key) => expandedBookKeys.delete(key));
+      expandedBookKeys.add(normalizeBookKey(targetTitle));
+      closeTitleMergeModal();
+      renderRecordsList();
+      renderLibraryList();
+      await updateStatusHeaderUI();
+
+      if (currentDetailBookId && !els.bookDetailModal.classList.contains('hidden')) {
+        const book = books.find((item) => item.id === currentDetailBookId);
+        if (book) paintBookDetailModal(book);
+      }
+
+      showToast(`제목이 다르던 기록 ${updates.length}건을 『${targetTitle}』으로 합쳤습니다.`);
     }
 
     function jumpToRecordsForBook(title) {
@@ -4467,8 +4876,21 @@
       els.bookDetailModal.addEventListener('click', (e) => {
         if (e.target === els.bookDetailModal) closeBookDetailModal();
       });
+      if (els.titleMergeModal) {
+        els.titleMergeModal.addEventListener('click', (e) => {
+          if (e.target === els.titleMergeModal) closeTitleMergeModal();
+        });
+      }
+      if (els.openTitleMergeBtn) {
+        els.openTitleMergeBtn.addEventListener('click', () => openTitleMergeModal());
+      }
       document.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape' && !els.bookDetailModal.classList.contains('hidden')) closeBookDetailModal();
+        if (e.key !== 'Escape') return;
+        if (els.titleMergeModal && !els.titleMergeModal.classList.contains('hidden')) {
+          closeTitleMergeModal();
+          return;
+        }
+        if (!els.bookDetailModal.classList.contains('hidden')) closeBookDetailModal();
       });
 
       els.importCsvInput.addEventListener('change', handleImportCsvFile);
